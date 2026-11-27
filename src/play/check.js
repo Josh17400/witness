@@ -5,6 +5,7 @@ import { openGame } from "../core/launch.js";
 import { begin, stepTo } from "../core/runner.js";
 import { rawPos, normChoices } from "./perceive.js";
 import { resolvePlayConfig } from "./config.js";
+import { Perceiver } from "./perceive.js";
 
 const DOORS = /^(door|doorway|entrance|entry|stairs?|staircase|stairway|ladder|portal|exit|trapdoor|hatch|gate)$/i;
 const OBJECTIVE = /(objective|quest|target|marker|goal)/i;
@@ -89,12 +90,21 @@ function checkDefense(state) {
   return out;
 }
 
-/** Does this snapshot look like a turn-based / card / menu game (choices or whose turn, no player position)? */
+/** state.ui entries a finger can tap (the `measure ui` convention: {id, kind, rect, text, tap, disabled}), else null. */
+export function uiTaps(state) {
+  const ui = state && Array.isArray(state.ui) ? state.ui : null;
+  const taps = ui ? ui.filter((u) => u && typeof u === "object" && u.tap === true && Array.isArray(u.rect)) : [];
+  return taps.length ? taps : null;
+}
+/** play.choices for a game whose buttons are state.ui entries with tap: true (label = text + [id], legal = !disabled). */
+export const UI_CHOICES = "(state.ui || []).filter((u) => u && u.tap).map((u) => ({ label: u.text ? u.text + ' [' + u.id + ']' : String(u.id), id: u.id, rect: u.rect, legal: !u.disabled, clipped: !!(u.clipped || u.hidden || u.visible === false) }))";
+
+/** Does this snapshot look like a turn-based / card / menu game (choices, whose turn or tappable UI; no player position)? */
 export function looksTurnBased(state) {
   if (!state || typeof state !== "object") return false;
   const P = playerOf(state);
   if (P && rawPos(P)) return false;
-  return !!(normChoices(state.choices ?? state.tappables) || ["yourTurn", "your_turn", "myTurn", "isYourTurn"].some((k) => k in state));
+  return !!(normChoices(state.choices ?? state.tappables) || uiTaps(state) || ["yourTurn", "your_turn", "myTurn", "isYourTurn"].some((k) => k in state));
 }
 
 /** The turn profile's checklist: choices with labels and legality, whose turn, score, phase, hand, outcome. */
@@ -104,8 +114,11 @@ function checkTurn(state) {
   const raw = state.choices ?? state.tappables ?? state.moves ?? state.legalMoves ?? state.actions;
   const ch = normChoices(raw);
   const objs = Array.isArray(raw) && raw.some((c) => c && typeof c === "object");
+  const taps = !ch ? uiTaps(state) : null;
   add("choices", "choices (cards, buttons, moves) with label and id", ch ? (objs ? raw.every((c) => !c || typeof c !== "object" || ((c.label ?? c.text ?? c.name) != null && (c.id ?? c.value) != null)) : true) : false,
-    "pick <n|words>, and the choices list in every observation", ch ? "every choice needs a label and a stable id: [{label: \"Play J♠\", id: \"JS\"}] (plain strings work too)" : "state.choices = [{label, id}] (or plain strings): what the player can click or play right now",
+    "pick <n|words>, and the choices list in every observation", ch ? "every choice needs a label and a stable id: [{label: \"Play J♠\", id: \"JS\"}] (plain strings work too)"
+      : taps ? `state.ui has ${taps.length} tappable entr${taps.length === 1 ? "y" : "ies"}: use them as the choices with "play": {"choices": ${JSON.stringify(UI_CHOICES)}, "pick": "click"} (witness play suggest writes it)`
+      : "state.choices = [{label, id}] (or plain strings): what the player can click or play right now",
     ch ? `${ch.length}: ${ch.slice(0, 5).map((c) => c.label).join(", ")}${ch.length > 5 ? ", …" : ""}` : null);
   add("legal", "legal moves marked", ch ? (objs && raw.some((c) => c && typeof c === "object" && ("legal" in c || "enabled" in c || "disabled" in c)) ? true : null) : null,
     "the tester sees which moves the game allows (and a bug hunter can try the others)", "list only legal moves, or mark them: legal: false / disabled: true (can't tell from this snapshot)");
@@ -151,13 +164,25 @@ export async function playCheck(opt, { loadConfig }) {
       if (atF != null && f < atF) continue;
       state = (await S.snapshot()).state || {};
       if (atF == null && playerOf(state) && Array.isArray(state.entities) && state.entities.length > 1) break;
-      if (atF == null && profile === "turn" && normChoices(state.choices ?? state.tappables)) break;
+      if (atF == null && (normChoices(state.choices ?? state.tappables) || uiTaps(state)) && !(playerOf(state) && rawPos(playerOf(state)))) break;
     }
-    const items = checkSnapshot(state, profile);
-    // an unconfigured game that reads as turn-based: say so (its action checklist would be all misses)
-    if (!opt.json && profile !== "turn" && !(cfg.play && cfg.play.profile) && looksTurnBased(state)) console.log('this looks like a turn-based / card / menu game: set "play": {"profile": "turn"} in witness.json (or run witness play suggest)');
-    if (opt.json) { console.log(JSON.stringify({ command: "play check", profile, items }, null, 1)); return; }
-    console.log(`Playtest-ready check for ${S.hello.name || cfg.name} (${profile}, seed ${seed}${scene ? `, scene ${scene}` : ""}):`);
+    // an unconfigured game that reads as turn-based (choices, whose turn, tappable state.ui; no player position): check it
+    // as one, and say how to set it (its top-down checklist would be all misses)
+    let prof = profile;
+    if (profile !== "turn" && !(cfg.play && cfg.play.profile) && looksTurnBased(state)) {
+      prof = "turn";
+      if (!opt.json) console.log(`this looks like a turn-based / menu / tap game${uiTaps(state) ? " (tappable state.ui entries, no player position)" : ""}: checked as "profile": "turn". Set it in witness.json, or run witness play suggest --write`);
+    }
+    // play.choices / play.yourTurn expressions: check what they give, not the raw state.choices
+    if (prof === "turn" && cfg.play && (cfg.play.choices || cfg.play.yourTurn)) {
+      try {
+        const w = new Perceiver(resolvePlayConfig({ ...cfg.play, profile: "turn" }, S.hello), { fps }).perceive({ state, frame: 0, time: 0 }, 0);
+        state = { ...state, ...(cfg.play.choices ? { choices: w.choices ? w.choices.map((c) => ({ label: c.label, id: c.id, legal: c.legal })) : [] } : {}), ...(cfg.play.yourTurn ? { yourTurn: w.yourTurn } : {}) };
+      } catch (e) { if (!opt.json) console.log(`⚠ play.choices / play.yourTurn: ${e.message}`); }
+    }
+    const items = checkSnapshot(state, prof);
+    if (opt.json) { console.log(JSON.stringify({ command: "play check", profile: prof, items }, null, 1)); return; }
+    console.log(`Playtest-ready check for ${S.hello.name || cfg.name} (${prof}, seed ${seed}${scene ? `, scene ${scene}` : ""}):`);
     for (const l of checkLines(items)) console.log(l);
   } finally { await g.stop(); }
 }

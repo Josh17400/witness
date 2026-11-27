@@ -63,6 +63,8 @@ talk <who> · choose <n|words> · pickup [thing] · use <control|item> · intera
 press <key|control> [xN] · hold <key|control> <s> · wait [s] · stop · set retreat 30|heal 40|guard on|off
 platformer: run <left|right> [to x] · jump [left|right] [short|long|high] · stomp <thing> · wait for <thing>
 fps:        look <dir|thing> · reload · weapon <n|name> · go forward|back|left|right [m]
+screen:     tap x,y · hold x,y [s] · drag x1,y1 -> x2,y2 · drag left|right|up|down [px] · swipe left|right
+            pinch out|in [at x,y] · zoom in|out [at x,y]   (game pixels, 0,0 top-left: as the rects in the observation)
 ```
 
 * Name things exactly as the observation lists them: `Wolf`, `Wolf#5`, `Guard`, `Potion`, `"nearest enemy"`,
@@ -70,6 +72,10 @@ fps:        look <dir|thing> · reload · weapon <n|name> · go forward|back|lef
 * `for 6s` caps any order's game time (`explore for 6s`). `careful` makes an order stop on anything new.
 * After dying: `respawn` (or press the key the game names). `set`, `wait` and `press` work while dead too.
 * An order that doesn't parse changes nothing in the game; the error suggests the right word.
+* A touch game or a camera you can move: `tap x,y` touches the screen there, `drag left 150` (the finger moves left,
+  so the view usually pans right), `zoom in` / `zoom out` (a two-finger pinch). Take a screenshot after a camera move
+  (`shot --settle` waits until the picture stops changing). If your brief says the session is already running, never
+  start, stop or restart one.
 * A menu or page taller than the screen: `scroll down [n]`, `scroll up [n]`, `scroll top|bottom`, `scroll to <words>`.
   When a pick is refused as covered (a fixed tab bar) or off screen, the answer says which scroll fixes it: do that,
   then pick again.

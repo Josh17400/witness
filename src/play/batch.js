@@ -103,7 +103,7 @@ export function claudeCommand(env = process.env, platform = process.platform) {
  */
 export async function playBatch(opt, { loadConfig, ROOT }) {
   const L = loadConfig(opt), { cfg, file } = L, root = cmdRoot(opt, L.root);
-  if (!opt.goals || opt.goals === true) { console.error("✖ --goals FILE is required (one goal per line, or a JSON list of {goal, persona, scene, params, minutes, until, gameHours, wallMinutes})"); process.exit(1); }
+  if (!opt.goals || opt.goals === true) { console.error("✖ --goals FILE is required (one goal per line, or a JSON list of {goal, persona, scene, params, minutes, until, gameHours, wallMinutes, setup})"); process.exit(1); }
   let goals;
   try { goals = readGoals(path.resolve(String(opt.goals))); } catch (e) { console.error(`✖ can't read --goals: ${e.message}`); process.exit(1); }
   if (!goals.length) { console.error("✖ no goals in the file"); process.exit(1); }
@@ -137,6 +137,7 @@ export async function playBatch(opt, { loadConfig, ROOT }) {
       controls: cfg.play && cfg.play.controls ? describeControls(pc) : "", seed: g.seed ?? (val("seed") != null ? +val("seed") : null),
       scene: g.scene ?? (val("scene") != null ? String(val("scene")) : null), params: g.params ?? (val("params") != null ? String(val("params")) : null),
       model, live: !!(g.live ?? opt.live), extra: (cfg.play && cfg.play.brief) || null, until, gameHours, wallMinutes: wall, clock: val("clock") != null ? String(val("clock")) : null,
+      setup: g.setup ?? (val("setup") != null ? String(val("setup")) : null), gestures: pc.profile === "turn" || pc.profile === "defense" || !!(cfg.play && cfg.play.gestures),
     });
     const timeoutMin = +(opt.timeout || wall + 3);
     return { i: i + 1, name, goal: g.goal, persona, minutes: mins, until, gameHours, wall, model, brief, timeoutMin };

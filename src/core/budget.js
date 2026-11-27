@@ -26,6 +26,11 @@ const envInt = (k, d) => { const v = process.env[k]; return v !== undefined && v
 export const budgetDir = () => process.env.WITNESS_BUDGET_DIR
   || path.join(process.env.WITNESS_PLAY_REGISTRY ? path.dirname(path.resolve(process.env.WITNESS_PLAY_REGISTRY)) : os.tmpdir(), "witness-budget");
 export const budgetLimits = () => ({ max: envInt("WITNESS_MAX_PROCS", 3), maxBrowsers: envInt("WITNESS_MAX_BROWSERS", 1), waitMs: envInt("WITNESS_BUDGET_WAIT", defaultWaitSec()) * 1000 });
+/**
+ * Slots only playtest sessions may take, on top of WITNESS_MAX_PROCS (WITNESS_PLAY_SLOTS, default 0): builders' test
+ * streams holding every slot then don't keep a tester waiting. Not under the gaming cap (the owner's game comes first).
+ */
+export const playSlots = (argv = process.argv.slice(2)) => (argv[0] === "play" && argv[1] === "_daemon" ? envInt("WITNESS_PLAY_SLOTS", 0) : 0);
 /** The default wait (s) of a command line: 600 for the long batch commands (run in the background anyway), else 90. */
 export const defaultWaitSec = (argv = process.argv.slice(2)) => (/^(test|doctor)$/.test(argv[0]) || (argv[0] === "play" && argv[1] === "batch") ? 600 : 90);
 /** 40 s, 4 min, 1 h 5 min */
@@ -186,7 +191,7 @@ export function who(r, now = Date.now()) {
  * Returns { release() } (also released when the process exits). opts override the environment (tests); game: the open
  * game's name / null / a function asked on each poll (default: openGame()), gamingMax: WITNESS_MAX_PROCS_GAMING.
  */
-export async function acquireSlot({ browser = false, label = "", log = (m) => console.error(m), dir = budgetDir(), max: max0, maxBrowsers: maxB0, gamingMax, game: game0, waitMs, pollMs = 1000, progressMs = 60000 } = {}) {
+export async function acquireSlot({ browser = false, label = "", log = (m) => console.error(m), dir = budgetDir(), max: max0, maxBrowsers: maxB0, gamingMax, game: game0, waitMs, pollMs = 1000, progressMs = 60000, extra = playSlots() } = {}) {
   const L = budgetLimits();
   max0 = max0 ?? L.max; maxB0 = maxB0 ?? L.maxBrowsers; waitMs = waitMs ?? L.waitMs;
   // the caps in force now (a game open lowers them; asked again on every poll: cached ~30 s machine-wide)
@@ -212,7 +217,7 @@ export async function acquireSlot({ browser = false, label = "", log = (m) => co
     if (told) { E = limits(); if (!E.max) return { release() {}, files: [] }; max = E.max; maxBrowsers = E.maxBrowsers; }
     const rows = scanSlots(dir, known);
     for (const r of rows) if (r.stale) reclaim(r, me.token);
-    let a = take(dir, "slot", Math.max(max, max0), me);
+    let a = take(dir, "slot", Math.max(max, max0) + (E.lowered ? 0 : extra), me);
     if (E.lowered) a = within(a, "slot", max);
     let b = a && browser && maxBrowsers ? take(dir, "browser", Math.max(maxBrowsers, maxB0), me) : null;
     if (b && E.loweredBrowsers) b = within(b, "browser", maxBrowsers);
@@ -225,7 +230,7 @@ export async function acquireSlot({ browser = false, label = "", log = (m) => co
     }
     if (a) drop(a, me.token);   // a browser launch waits holding nothing
     const busy = scanSlots(dir, known).filter((r) => !r.stale && (r.kind === "slot" || browser));
-    const what = a ? `${maxBrowsers} headless browser${maxBrowsers === 1 ? "" : "s"} (WITNESS_MAX_BROWSERS)` : `${max} game/browser process${max === 1 ? "" : "es"} (WITNESS_MAX_PROCS)`;
+    const what = a ? `${maxBrowsers} headless browser${maxBrowsers === 1 ? "" : "s"} (WITNESS_MAX_BROWSERS)` : `${max + (E.lowered ? 0 : extra)} game/browser process${max + extra === 1 ? "" : "es"} (WITNESS_MAX_PROCS${extra && !E.lowered ? ` ${max} + WITNESS_PLAY_SLOTS ${extra} for playtests` : ""})`;
     // a game open lowered the cap that's full: say so (and wait for it even when this command holds every slot: the game may close)
     const gamed = a ? E.loweredBrowsers : E.lowered, n = a ? maxBrowsers : max;
     const limit = gamed ? `a game is open (${E.game}), so the limit is ${n}${a ? ` headless browser${n === 1 ? "" : "s"}` : ""} (WITNESS_MAX_PROCS_GAMING)` : `the machine-wide limit is ${what}`;
@@ -234,7 +239,7 @@ export async function acquireSlot({ browser = false, label = "", log = (m) => co
     const by = holders.map((r) => who(r)).join(", ") || "other launches", el = Date.now() - t0, cap = Math.round(waitMs / 1000);
     if (el >= waitMs) throw new WitnessError(gamed
       ? `no free slot after ${Math.round(el / 1000)} s: ${limit}, held by ${by}. Close the game, wait for them to finish, or turn this off with WITNESS_MAX_PROCS_GAMING=0 (budget folder: ${dir})`
-      : `no free slot after ${Math.round(el / 1000)} s: this machine is already running ${what}, held by ${by}. Wait for them to finish (or stop them: 'witness play stop --all' for playtests), or raise the limit with the environment variable (budget folder: ${dir})`);
+      : `no free slot after ${Math.round(el / 1000)} s: this machine is already running ${what}, held by ${by}. Wait for them to finish (or stop them: 'witness play stop --all' for playtests), or raise the limit with the environment variable${/^play$/.test(process.argv[2] || "") && !extra ? " (WITNESS_PLAY_SLOTS=2 keeps 2 slots beyond it for playtests only; WITNESS_BUDGET_WAIT=<s> waits longer)" : ""} (budget folder: ${dir})`);
     if (!told) {
       told = Date.now();
       // a playtest holds its slot until it ends: a tester running another command meanwhile (a replay, a shot) waits for

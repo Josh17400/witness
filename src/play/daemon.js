@@ -5,6 +5,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import http from "node:http";
+import crypto from "node:crypto";
 import { openGame } from "../core/launch.js";
 import { resolvePlayConfig } from "./config.js";
 import { Perceiver } from "./perceive.js";
@@ -66,7 +67,7 @@ export async function runDaemon(dir) {
   let g;
   try {
     // --watch: the game shows its window, presents frames, drops real input (docs/PROTOCOL.md, watch mode)
-    g = await openGame(spec.cfg, spec.root, { quiet: true, timeout: spec.cfg.timeout, env: opts.watch ? { WITNESS_WATCH: "1" } : undefined, audio: !!(spec.cfg.play && spec.cfg.play.audio === true) });   // no audio capture: nothing here reads it (play.audio: true keeps it)
+    g = await openGame(spec.cfg, spec.root, { quiet: true, timeout: spec.cfg.timeout, session: spec.name, env: opts.watch ? { WITNESS_WATCH: "1" } : undefined, audio: !!(spec.cfg.play && spec.cfg.play.audio === true) });   // no audio capture: nothing here reads it (play.audio: true keeps it)
   } catch (e) {
     log(`launch failed: ${e.message}`);
     setStatus({ state: "failed", error: e.message });
@@ -76,6 +77,8 @@ export async function runDaemon(dir) {
   const stopAsked = () => fs.existsSync(path.join(dir, "stop.request"));
   if (stopAsked()) { log("stop requested while starting"); try { await g.stop(); } catch { /* gone */ } setStatus({ state: "ended", endedAt: new Date().toISOString(), reason: "stopped while starting", outcome: "stopped", summary: "stopped while starting" }); process.exit(0); }
   const S = g.session, fps = S.fps;
+  // launch.env with {session} / {slot} / {tmp}: what the game got (play start prints it)
+  if (g.envNote) { log(`launch.env: ${g.envNote}`); setStatus({ launchEnv: g.envNote }); }
   // launch.gpu: the renderer line (GPU, software after all, or held back because a game is open), unstamped so `play start` relays it
   if (S.web && S.web.gpu && S.web.gpu.line) { try { fs.appendFileSync(logFile, `${S.web.gpu.line}
 `); } catch { /* disk */ } }
@@ -265,6 +268,28 @@ export async function runDaemon(dir) {
     catch (e) { log(`settle failed: ${e.message}`); }
     return n;
   }
+
+  /**
+   * shot --settle [s] (play.shotSettle): before the picture, let the game run (3 frames at a time, recorded like any
+   * frames; live: just wait) until two pictures in a row are the same, at most s (1.5) game seconds. A sheet sliding in
+   * after a pick is then whole in the shot. Returns a note ("settled after 0.4s", or "still changing after 1.5s").
+   */
+  async function settlePicture(maxS) {
+    if (!S.has("screenshot") || S.closed || stopWhy || hung) return null;
+    const sig = async () => { const sh = await (live.on ? lock.run(() => S.screenshot()) : S.screenshot()); const buf = sh.path ? fs.readFileSync(path.resolve(sh.path)) : Buffer.from(String(sh.data || ""), "base64"); return crypto.createHash("sha1").update(buf).digest("hex"); };
+    const t0 = world.t, w0 = Date.now();
+    try {
+      let prev = await sig(), same = 0;
+      while (world.t - t0 < maxS - 1e-9 && Date.now() - w0 < 20000) {
+        if (live.on) await new Promise((r) => setTimeout(r, 100)); else await stepWorld(3);
+        const cur = await sig();
+        if (cur === prev) { if (++same >= 2) return `settled after ${r1(world.t - t0)}s`; } else same = 0;
+        prev = cur;
+      }
+      return `still changing after ${r1(world.t - t0)}s (an animation that loops?)`;
+    } catch (e) { log(`settle failed: ${e.message}`); return null; }
+  }
+  const settleOf = (a) => (a.settle === true || a.settle === "true" ? 1.5 : +a.settle > 0 ? Math.min(10, +a.settle) : cfg.shotSettle > 0 ? cfg.shotSettle : 0);
 
   // ---- the reflex loop for one `do`
   const wakeFor = (ev, b) => wakeRule(ev, b, { ap, world, cfg, live: live.on });
@@ -719,7 +744,7 @@ export async function runDaemon(dir) {
       case "look": {
         let shot = null, res = null;
         if (a.wait && live.on) res = (await liveDo(null, a.for, true)).result;   // keep the plan; answer at the next event or the horizon
-        if (a.shot) { await settleAnims(); shot = await shoot("look", a.scale ? +a.scale : 0); }
+        if (a.shot) { await settleAnims(); if (settleOf(a)) await settlePicture(settleOf(a)); shot = await shoot("look", a.scale ? +a.scale : 0); }
         await hear();
         const o = look(res, a.json, !!a.full);
         return { ok: true, ...o, shot, ...(shot && lastCapture && lastCapture.note ? { shotNote: `captured ${lastCapture.note}` } : {}) };
@@ -733,7 +758,13 @@ export async function runDaemon(dir) {
         const o = look(r.result, a.json);
         return { ok: true, ...o };
       }
-      case "shot": { await settleAnims(); const f = await shoot(a.why || "shot", a.scale ? +a.scale : 0); return f ? { ok: true, text: lastCapture && lastCapture.note ? `${f}\ncaptured ${lastCapture.note}` : f, shot: f } : { ok: false, code: 1, text: "this game can't take screenshots (no 'screenshot' capability)" }; }
+      case "shot": {
+        await settleAnims();
+        const st = settleOf(a), settled = st ? await settlePicture(st) : null;
+        const f = await shoot(a.why || "shot", a.scale ? +a.scale : 0);
+        const notes = [lastCapture && lastCapture.note ? `captured ${lastCapture.note}` : null, settled].filter(Boolean);
+        return f ? { ok: true, text: notes.length ? `${f}\n${notes.join(" · ")}` : f, shot: f } : { ok: false, code: 1, text: "this game can't take screenshots (no 'screenshot' capability)" };
+      }
       case "note": {
         const kind = ["bug", "confusing", "fun", "idea"].includes(a.kind) ? a.kind : "note";
         const n = { t: +world.t.toFixed(2), frame, kind, text: oneLine(a.text || "").slice(0, 1000), cell: world.player && world.player.p2 ? cellOf(world, world.player.p2) : null };
@@ -754,6 +785,37 @@ export async function runDaemon(dir) {
       }
       default: return { ok: false, code: 1, text: `unknown command '${cmd}'` };
     }
+  }
+
+  // ---- setup orders (play start --setup, play.setup): before the tester's first look, calls allowed here only. They
+  // are recorded like any order (the replay plays them too) and marked setup in the report; --until / --game-hours count
+  // from the end of the setup
+  const setupText = opts.setup || cfg.setup;
+  if (setupText) {
+    const calls0 = cfg.allowCalls;
+    cfg.allowCalls = true;
+    let r, bad = null;
+    try { r = await runDo(String(setupText), null); }
+    catch (e) { bad = e.message; }
+    finally { cfg.allowCalls = calls0; }
+    if (!bad && r.code === 2) bad = r.text;
+    else if (!bad && r.result && ["fail", "ended", "until"].includes(r.result.status)) bad = r.result.line || r.result.msg;
+    const rec = orders.at(-1);
+    if (rec) rec.setup = true;
+    if (bad) {
+      log(`setup failed: ${bad}`);
+      setStatus({ state: "failed", error: `the setup orders failed (${clip(String(setupText), 80)}): ${oneLine(String(bad).replace(/^✖\s*/, ""))}` });
+      try { await g.stop(); } catch { /* gone */ }
+      process.exit(1);
+    }
+    const line = oneLine(r.result.line || r.result.msg || "done");
+    log(`setup: ${line}`);
+    timeline.push({ t: +world.t.toFixed(2), frame, kind: "setup", text: `setup: ${clip(line, 200)}` });
+    try { if (until && (until.active || until.clock)) until.start(await S.snapshot()); }
+    catch (e) { log(`setup: ${e.message}`); setStatus({ state: "failed", error: e.message }); try { await g.stop(); } catch { /* gone */ } process.exit(1); }
+    pending.splice(0); firstLook = true; lastCall = null;   // the tester's own first look: no setup events, no setup call answer
+    setStatus({ setup: { orders: String(setupText), result: clip(line, 300), t: +world.t.toFixed(2) } });
+    await keyShot("after setup");
   }
 
   server = http.createServer((req, res) => {

@@ -3,6 +3,66 @@
 Each release lists what changed and **Adoption steps**: what a game that already uses Witness has to do (or may do)
 to pick it up. Steps marked *optional* unlock new features; everything else keeps working without them.
 
+## 0.7.17 (2026-11-27)
+
+From a 3D touch tycoon's first playtests (Godot 4.7, portrait 450×975, all taps; testers on the turn profile with
+`state.ui` buttons as the choices): the testers couldn't zoom or pan the camera, a reset in a session would have wiped
+the owner's save, the main agent had to write its own brief to keep testers off the start line, and test streams held
+every slot so `play start` gave up.
+
+**Screen gestures** (any profile): `tap x,y`, `hold x,y [s]` / `long press x,y`, `drag x1,y1 -> x2,y2 [s]`,
+`drag left|right|up|down [px|%] [from x,y]`, `swipe x1,y1 -> x2,y2` / `swipe left|right`, `pinch out|in [px] [at x,y]`,
+`zoom in|out [at x,y]`. Game pixels, 0,0 top-left; sent as touch input (two fingers for a pinch, one move per frame)
+and recorded, so replays play the same fingers. `play.gestures: "mouse"` sends clicks, a left-button drag and the
+wheel. Off-screen points are refused. On the brief's card for turn and defense games (and with `play.gestures`).
+`tap e`, `press e`, `hold space 2`, `swipe up|down` (scroll) are unchanged.
+
+**Setup orders**: `play start --setup "<orders>"` (also `play.setup`, and `"setup"` in a batch goal) runs before the
+tester's first look, with `call` allowed there only; recorded, marked `setup` in report.json, `--until` counts from
+its end, and a failed setup fails the start. **`play brief --started t1`**: the brief for a session you started
+yourself (no start line; "never start, stop or restart a session").
+
+**`launch.env` placeholders**: `{session}` (the playtest's name; else `<command>-<slot>`), `{slot}` (the process
+slot, unique among running games), `{tmp}`, `{root}`, `{pid}`; a folder value is created. `play start` prints
+`▸ launch.env: …`. (`launch.env` itself already worked for command launches, for every command.)
+
+**Slots for playtests**: `WITNESS_PLAY_SLOTS=N` (default 0) lets play sessions take N slots beyond
+`WITNESS_MAX_PROCS` (not while a game is open). `play start` already honoured `WITNESS_BUDGET_WAIT`; its "no free
+slot" message now says both.
+
+**Tap games in check / suggest**: a snapshot with `state.ui` entries marked `tap: true` and no player position reads
+as turn-based. `play check` with no `play` section checks it as `turn` and offers the ui entries as the choices;
+with `play.choices` / `play.yourTurn` set, it checks what those expressions give. `play suggest --write` writes
+`choices` (label = text + [id], rect, legal = !disabled), `pick: "click"`, `yourTurn: "true"`, `screenText` and
+`gestures`.
+
+**From the first two testers' notes**
+- `pick <words>`: an exact label (also without its ` [id]`, or the id) beats whole words, which beat a substring
+  (`pick Rooms` took "room: Restrooms" over the tab "Rooms [build_tab_rooms]").
+- `wait 60 quiet` in the turn profile runs its full time (only a dialogue, a scene change or the game ending stop it);
+  `play.waitWakes` (`["turn", "choices", "dialogue", "scene", "over"]`) sets it for every wait. A tycoon's choices change
+  every few seconds, so plain waits ended after 3-4 s. The order card and brief say so, and to keep one wait to ~60 s.
+- `scroll down [n] in <choice>` / `at x,y` aim the wheel; with a clipped choice listed it goes over that choice's list
+  (it used to scroll the 3D map under an open sheet).
+- Choices with `clipped: true` / `visible: false` / `hidden: true` show `(clipped: scroll to it first)`; a click pick
+  refuses them, `scroll to` wheels until they show (it said "on screen already"). The suggested `play.choices` for
+  `state.ui` passes `clipped` through.
+- Turn games settle shots by 1 s by default (`play.shotSettle`).
+
+**Smaller**: `play shot --settle [S]` (and `look --shot --settle`, `play.shotSettle`) runs the game until two pictures
+in a row match (at most 1.5 s), so a sheet sliding in after a tap is whole in the shot. `eval --width N` / `--full`
+widen the 200-character cut of printed values.
+
+**Adoption steps**
+1. Nothing required: restart (the Godot adapter already sends touch, including moves).
+2. *Optional*: `"launch": {"env": {"APPDATA": "{tmp}/<game>-{session}"}}` instead of setting APPDATA by hand before
+   `play start` (also keeps test streams apart: `{slot}`).
+3. *Optional*: `play start --setup "call start_level <id> <money>; call stars_live"` + `play brief`/`play batch` as
+   they are, or keep starting sessions yourself and use `play brief --started <name>`.
+4. *Optional*: `WITNESS_PLAY_SLOTS=2` next to a high `WITNESS_MAX_PROCS`.
+5. *Optional*: `"waitWakes": ["dialogue", "scene", "over"]` for a game where it is always your turn; `clipped: true` on
+   `state.ui` entries outside a scroll list's view (and `clipped` in a hand-written `play.choices`).
+
 ## 0.7.16 (2026-11-03)
 
 From The Fort's map1c playtest (6.59× real time, but the report put 62% of the time on "the Witness adapter"):

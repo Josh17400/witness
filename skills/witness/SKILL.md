@@ -236,6 +236,11 @@ user. Tests prove what you thought of; a playtester finds what you didn't. Full 
    When the user wants to watch: `--watch --turns` (window shown, orders at real speed, the game waits for the
    tester). `--watch` alone or `--live` keep the game running while the tester thinks: no freezes, but the model's
    ~1.3 s lag shows (23 kills / 14 deaths in the same shooter). One visible game at a time.
+   A game that needs setting up first (a level, money, a cheat): `play start --setup "call start_level 3 500"` (or
+   `play.setup`; calls are allowed there only), or start and set up the session yourself and hand out
+   `play brief --started t1` (no start line). A game whose reset wipes its save: give each session its own folder with
+   `"launch": {"env": {"APPDATA": "{tmp}/mygame-{session}"}}` ({session}, {slot}, {tmp}, {root}). Touch and camera games:
+   testers can `tap x,y`, `drag`, `swipe`, `pinch` / `zoom` (touch input; `play.gestures: "mouse"` for mouse games).
 4. **Spawn the tester** with the Agent tool: `model: "sonnet"`, `effort: "low"` and the brief as the prompt (the
    best play at nearly Haiku's speed; `model: "haiku"` is cheaper but plays shallowly, so keep it for simple games).
    The tester runs the commands itself; don't play for it. **No Agent tool** (a workflow subagent): `witness play
@@ -296,7 +301,8 @@ user. Tests prove what you thought of; a playtester finds what you didn't. Full 
   agent's tests or playtests; the line names each holder and how long it has run. Quick commands (play start/do,
   shot, eval ...) give up after 90 s ("no free slot after ..."), inside the Bash tool's default 120 s; test, doctor
   and play batch queue up to 10 min (a line every ~60 s), so run those in the background. To change the wait, set
-  WITNESS_BUDGET_WAIT=<seconds> and give the Bash call a timeout to match.
+  WITNESS_BUDGET_WAIT=<seconds> and give the Bash call a timeout to match. WITNESS_PLAY_SLOTS=2 keeps 2 slots beyond
+  WITNESS_MAX_PROCS for playtest sessions only (so many test streams don't starve the testers).
   Don't start more in parallel; finish or stop (`witness play stop --all`) what you started. Limits:
   WITNESS_MAX_PROCS / WITNESS_MAX_BROWSERS. While the owner has a game open ("a game is open (Hades.exe), so the limit
   is 2") the cap is WITNESS_MAX_PROCS_GAMING (default 2): they're playing, leave them the RAM; don't turn it off

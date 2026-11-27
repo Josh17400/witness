@@ -7,7 +7,7 @@ import path from "node:path";
 import { openGame } from "../core/launch.js";
 import { begin, stepTo } from "../core/runner.js";
 import { rawPos, Perceiver } from "./perceive.js";
-import { checkSnapshot, checkLines, looksTurnBased } from "./check.js";
+import { checkSnapshot, checkLines, looksTurnBased, uiTaps, UI_CHOICES } from "./check.js";
 import { resolvePlayConfig } from "./config.js";
 
 const DEFAULT_KEYS = ["w", "a", "s", "d", "up", "down", "left", "right", "space", "j", "k", "l", "e", "f", "q", "x", "z", "c", "shift", "enter", "1"];
@@ -44,13 +44,24 @@ export async function suggest(opt, { loadConfig }) {
     const st0 = await begin(S, { seed, scene, params }); const start = (await S.snapshot()).state || {}; void st0;
     // a turn-based / card / menu game (choices or whose turn, no player position): nothing to probe with movement keys
     if ((play.profile ? resolvePlayConfig(play, {}).profile === "turn" : looksTurnBased(idle) || looksTurnBased(start))) {
-      const st = looksTurnBased(idle) ? idle : start;
+      let st = looksTurnBased(idle) ? idle : start;
       play.profile = "turn";
+      // a tap game whose buttons are state.ui entries (the measure ui convention): those are the choices, clicked by rect
+      const taps = !(st.choices ?? st.tappables) ? uiTaps(st) : null;
+      if (taps && !play.choices) {
+        play.choices = UI_CHOICES;
+        if (!play.pick) play.pick = "click";
+        if (!play.yourTurn && !["yourTurn", "your_turn", "myTurn", "isYourTurn"].some((k) => k in st)) play.yourTurn = "true";   // a real-time tap game: always the player's move
+        if (!play.screenText) play.screenText = "(state.ui || []).filter((u) => u && !u.tap && u.text).map((u) => u.text).join(' · ')";
+        if (!play.gestures) play.gestures = "touch";
+        st = { ...st, choices: taps.map((u) => ({ label: u.text ? `${u.text} [${u.id}]` : String(u.id), id: u.id, rect: u.rect, legal: !u.disabled })) };
+      }
       if (!play.show) { const fields = new Perceiver(resolvePlayConfig(play, {}), { fps }).pickFields(st).map((f) => f.label); if (fields.length) play.show = fields; }
       console.log(`Suggested "play" config for ${S.hello.name || cfg.name} (a turn-based / card / menu game: it lists choices or whose turn it is, and has no player position):\n`);
       console.log(JSON.stringify({ play }, null, 2));
       console.log("\nPlaytest-ready snapshot (docs/PLAYTEST.md):");
       for (const l of checkLines(checkSnapshot(st, "turn"))) console.log(l);
+      if (taps) console.log(`\nThe choices are the ${taps.length} state.ui entries marked tap: true (picked by clicking their rect); the other ui texts show as "game says". Things on the screen that aren't buttons (rooms on a map, a 3D world) can be added to play.choices with a screen point ({label, id, pos: [x, y]}), and testers can also tap x,y, drag and pinch (play.gestures).`);
       console.log(`\nHow a pick reaches the game: a choice's own "key", else play.pick ({"call": "<game function>"} gets the choice's id; "click" clicks its rect), else its number key. Reference: docs/PLAYTEST.md`);
       if (opt.write) writePlay(play);
       return;

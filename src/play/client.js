@@ -10,7 +10,7 @@ import { readEntry, writeEntry, updateEntry, listEntries, liveEntries, pidAlive,
 import { makeBrief, PERSONAS, configArg, cmdRoot, launchArgs } from "./brief.js";
 import { prune, pruneRegistry, fmtBytes } from "../core/clean.js";
 import { budgetLimits } from "../core/budget.js";
-import { ORDER_CARD, ORDER_CARD_PLATFORMER, ORDER_CARD_FPS } from "./orders.js";
+import { ORDER_CARD, ORDER_CARD_PLATFORMER, ORDER_CARD_FPS, ORDER_CARD_TURN, ORDER_CARD_GESTURES } from "./orders.js";
 import { resolvePlayConfig, describeControls } from "./config.js";
 import { UntilWatch } from "./until.js";
 import { addLateFeedback } from "./report.js";
@@ -42,7 +42,11 @@ export const PLAY_HELP = `witness play — let a cheap Claude model PLAY the gam
   witness play status|stop [-s t1|--all]|list [--clean]|report [t1|dir] [--json]
   witness play clean [t1] [--all]                 delete a playtest you've acted on (t1), old ones (no name), or all of them
   witness play brief [--goal …] [--persona …] [--minutes 4 (GAME minutes)] [--until …|--game-hours N] [--wall-minutes M]
-                     [--name t1] [--extra "…"] [--live|--watch]  → the prompt for a tester subagent
+                     [--name t1] [--extra "…"] [--live|--watch] [--setup "<orders>"] [--started t1]  → the prompt for a tester subagent
+                     (--started t1: you started and set up session t1 yourself; the brief has no start line)
+  witness play start … [--setup "<orders>"]   orders run before the tester's first look, calls allowed there only (also
+                     play.setup in witness.json, "setup" in a batch goal). launch.env values may use {session}, {slot},
+                     {tmp}, {root}: each session (and each test stream) gets its own save folder, made for it
   witness play suggest [--write]                  probe the game and propose a "play" config for witness.json
   witness play check [--scene S] [--params J]     is the snapshot playtest-ready? what each missing convention unlocks
   witness play batch --goals FILE [--parallel 2] [--minutes 3 (GAME minutes)] [--wall-minutes M] [--until …|--game-hours N]
@@ -153,7 +157,7 @@ export async function playCommand(sub, pos, opt, { loadConfig, ROOT }) {
   const cli = `node "${path.join(ROOT, "bin", "witness.js").replace(/\\/g, "/")}"`;
   switch (sub) {
     case undefined: case "help": case "--help": console.log(PLAY_HELP); return;
-    case "orders": console.log(`${ORDER_CARD}\nplatformer: ${ORDER_CARD_PLATFORMER}\nfps: ${ORDER_CARD_FPS}`); return;
+    case "orders": console.log(`${ORDER_CARD}\nplatformer: ${ORDER_CARD_PLATFORMER}\nfps: ${ORDER_CARD_FPS}\nturn:\n${ORDER_CARD_TURN}\nscreen gestures (any profile; play.gestures "touch" or "mouse"):\n${ORDER_CARD_GESTURES}`); return;
     case "_daemon": { const { runDaemon } = await import("./daemon.js"); await runDaemon(path.resolve(pos[0])); return; }
 
     case "start": {
@@ -198,6 +202,7 @@ export async function playCommand(sub, pos, opt, { loadConfig, ROOT }) {
         horizon: opt.horizon && opt.horizon !== true ? +opt.horizon : undefined, pauseAfter: opt["pause-after"] && opt["pause-after"] !== true ? +opt["pause-after"] : undefined,
         until: opt.until && opt.until !== true ? String(opt.until) : null, gameHours: opt["game-hours"] !== undefined && opt["game-hours"] !== true ? +opt["game-hours"] : null,
         clock: opt.clock && opt.clock !== true ? String(opt.clock) : null,
+        setup: opt.setup && opt.setup !== true ? String(opt.setup) : null,
       };
       // --until / --game-hours: a bad combination fails here, before the game launches (bad expressions fail at the first snapshot)
       try { new UntilWatch({ until: opts.until, gameHours: opts.gameHours, clock: opts.clock || (cfg.play && cfg.play.clock) || null }); } catch (err) { fs.rmSync(dir, { recursive: true, force: true }); fail(err.message); }
@@ -233,6 +238,9 @@ export async function playCommand(sub, pos, opt, { loadConfig, ROOT }) {
       const r = await request(e, "look", { json: !!opt.json }).catch((err) => fail(err.message));
       let shim = null;
       try { shim = writeShim(name, path.join(ROOT, "bin", "witness.js")); } catch { /* the long form still works */ }
+      const si = sessionInfo({ dir }) || {};
+      if (!opt.json && si.launchEnv) console.error(`▸ launch.env: ${si.launchEnv}`);
+      if (!opt.json && si.setup) console.error(`▸ setup (${si.setup.orders}): ${si.setup.result}`);
       if (!opt.json) console.log(`▶ playtest "${name}" started (${path.relative(process.cwd(), dir) || dir}); orders: ${shim ? `${shimCommand(name)} "<orders>"  (or ` : ""}${cli} play do "<orders>" -s ${name}${shim ? ")" : ""}\n`);
       print(r, opt);
       return;
@@ -241,7 +249,7 @@ export async function playCommand(sub, pos, opt, { loadConfig, ROOT }) {
     case "look": case "next": {
       const e = findSession(opt);
       const wait = sub === "next" || !!opt.wait;
-      print(await request(e, "look", { shot: !!opt.shot, json: !!opt.json, full: !!opt.full, scale: opt.scale, wait, for: opt.for !== undefined && opt.for !== true ? +opt.for : undefined }).catch((err) => fail(err.message)), opt);
+      print(await request(e, "look", { shot: !!opt.shot, settle: opt.settle, json: !!opt.json, full: !!opt.full, scale: opt.scale, wait, for: opt.for !== undefined && opt.for !== true ? +opt.for : undefined }).catch((err) => fail(err.message)), opt);
       return;
     }
     case "do": {
@@ -251,7 +259,7 @@ export async function playCommand(sub, pos, opt, { loadConfig, ROOT }) {
       print(await request(e, "do", { orders: text, for: opt.for !== undefined && opt.for !== true ? +opt.for : undefined, json: !!opt.json }).catch((err) => fail(err.message)), opt);
       return;
     }
-    case "shot": { const e = findSession(opt); print(await request(e, "shot", { scale: opt.scale }).catch((err) => fail(err.message)), opt); return; }
+    case "shot": { const e = findSession(opt); print(await request(e, "shot", { scale: opt.scale, settle: opt.settle }).catch((err) => fail(err.message)), opt); return; }
     case "note": {
       const e = findSession(opt);
       const kind = ["bug", "confusing", "fun", "idea"].find((k) => opt[k]) || (opt.kind && opt.kind !== true ? String(opt.kind) : "note");
@@ -376,8 +384,15 @@ export async function playCommand(sub, pos, opt, { loadConfig, ROOT }) {
       try { new UntilWatch({ until: opt.until, gameHours: opt["game-hours"] !== undefined && opt["game-hours"] !== true ? opt["game-hours"] : null, clock: (opt.clock !== true && opt.clock) || (cfg.play && cfg.play.clock) || null }); } catch (err) { fail(err.message); }
       const pc = resolvePlayConfig(cfg.play || {}, { keys: cfg.play && cfg.play.keys });
       let params = opt.params && opt.params !== true ? String(opt.params) : null;
+      // --started <name>: a session the main agent already started (and set up): the brief has no start line
+      const started = opt.started === undefined ? null : opt.started === true ? (opt.name && opt.name !== true ? String(opt.name) : null) : String(opt.started);
+      if (opt.started !== undefined && !started) fail("--started <name>: the running session the tester plays (e.g. --started t1)");
+      if (started) { const e = readEntry(started); if (!e || !entryLive(e)) console.error(`⚠ no running session "${started}" right now: start it before handing out this brief (witness play start --name ${started} ...)`); }
+      const setup = opt.setup && opt.setup !== true ? String(opt.setup) : null;
+      if (started && setup) fail("--setup goes on play start (or play.setup in witness.json): a --started session was set up already");
       console.log(makeBrief({
-        cli, configDir: configArg(root, file), launch: launchArgs(opt), name: opt.name && opt.name !== true ? String(opt.name) : "t1", goal: opt.goal && opt.goal !== true ? String(opt.goal) : null,
+        started: !!started, setup, gestures: pc.profile === "turn" || pc.profile === "defense" || !!(cfg.play && cfg.play.gestures),
+        cli, configDir: configArg(root, file), launch: launchArgs(opt), name: started || (opt.name && opt.name !== true ? String(opt.name) : "t1"), goal: opt.goal && opt.goal !== true ? String(opt.goal) : null,
         persona: opt.persona && opt.persona !== true ? String(opt.persona) : "newbie", minutes: opt.minutes ? +opt.minutes : 4, game: `"${cfg.name || "the game"}"`,
         profile: pc.profile, controls: cfg.play && cfg.play.controls ? describeControls(pc) : "", seed: opt.seed !== undefined && opt.seed !== true ? +opt.seed : null,
         scene: opt.scene && opt.scene !== true ? String(opt.scene) : null, params, model: opt.model && opt.model !== true ? String(opt.model) : null, live: !!(opt.live || (opt.watch && !opt.turns)), watch: !!opt.watch, turns: !!opt.turns, extra: opt.extra && opt.extra !== true ? String(opt.extra) : (cfg.play && cfg.play.brief) || null,

@@ -1,5 +1,5 @@
 // Witness play: the prompt a main agent hands to a playtester subagent (Agent tool, model sonnet at low effort, or haiku).
-import { ORDER_CARD, ORDER_CARD_PLATFORMER, ORDER_CARD_FPS, ORDER_CARD_TURN, ORDER_CARD_DEFENSE } from "./orders.js";
+import { ORDER_CARD, ORDER_CARD_PLATFORMER, ORDER_CARD_FPS, ORDER_CARD_TURN, ORDER_CARD_DEFENSE, ORDER_CARD_GESTURES } from "./orders.js";
 import { shimCommand } from "./registry.js";
 import { fmtHours } from "./until.js";
 import fs from "node:fs";
@@ -44,12 +44,12 @@ export const launchArgs = (opt) => launchFlags(opt) + (opt.cmd && opt.cmd !== tr
 /** A brief's start line --config: the folder, or the file itself when it isn't named witness.json. */
 export const configArg = (root, file) => (file && !/[\\/]witness\.json$/i.test(file) ? file : root).replace(/\\/g, "/");
 
-export function makeBrief({ cli, configDir, name = "t1", goal, persona = "newbie", minutes = 4, game = "the game", profile = "topdown", controls = "", seed, scene, params, extra, model, live = false, watch = false, turns = false, launch = "", until = null, gameHours = null, clock = null, wallMinutes = null }) {
+export function makeBrief({ cli, configDir, name = "t1", goal, persona = "newbie", minutes = 4, game = "the game", profile = "topdown", controls = "", seed, scene, params, extra, model, live = false, watch = false, turns = false, launch = "", until = null, gameHours = null, clock = null, wallMinutes = null, gestures = false, started = false, setup = null }) {
   const P = PERSONAS[persona] ? persona : "newbie";
   const W = `${cli} play`;
   const S = shimCommand(name);   // the session's short command (registry.writeShim), by its absolute path: no cd needed
   const start = [`${W} start --name ${name}`, `--config ${q(configDir)}${launch || ""}`, goal ? `--goal ${q(goal)}` : null, `--persona ${P}`, model ? `--model ${model}` : null, watch ? (live ? "--watch" : "--watch --turns") : live ? "--live" : null, seed != null ? `--seed ${seed}` : null, scene ? `--scene ${q(scene)}` : null, params ? `--params ${q(typeof params === "string" ? params : JSON.stringify(params))}` : null,
-    until ? `--until ${q(until)}` : null, gameHours != null ? `--game-hours ${gameHours}` : null, clock ? `--clock ${q(clock)}` : null, wallMinutes != null ? `--wall-minutes ${wallMinutes}` : null].filter(Boolean).join(" ");
+    until ? `--until ${q(until)}` : null, gameHours != null ? `--game-hours ${gameHours}` : null, clock ? `--clock ${q(clock)}` : null, wallMinutes != null ? `--wall-minutes ${wallMinutes}` : null, setup ? `--setup ${q(setup)}` : null].filter(Boolean).join(" ");
   // the budget: a game condition (--until / --game-hours) or minutes of GAME time; --wall-minutes is a hard real-time stop
   const untilText = [gameHours != null ? `${fmtHours(gameHours)} of in-game time have passed (the game's own clock)` : null, until ? `this is true in the game: ${until}` : null].filter(Boolean).join(", or ");
   const budget = untilText ? `BUDGET: play until ${untilText}. The ⏲ line under the header shows the game clock and how much is left. When an order answers "★ UNTIL REACHED", the playtest is over: run END.`
@@ -64,6 +64,8 @@ export function makeBrief({ cli, configDir, name = "t1", goal, persona = "newbie
 fight [thing] [retreat 30%] [kite N] [hold] · flee · look <dir|thing> · reload · weapon <n>
 press <key> [xN] · hold <key> <s> · wait [s] · stop · respawn · modifiers: for 8s · careful`
       : ORDER_CARD;
+  // screen gestures (tap x,y, drag, pinch): touch games (turn / defense, or play.gestures set) get them on the card
+  const cardAll = gestures ? `${card}\n${ORDER_CARD_GESTURES}` : card;
   const does = turn ? "sending the choice you pick to the game, waiting for your turn" : defense ? "attacking (or tapping) the enemies that come at your base, waiting for the next wave" : profile === "platformer" ? "running, jumping gaps and walls, stomping enemies that can be stomped"
     : profile === "fps" ? "moving, turning, aiming and firing, strafing, reloading" : "walking around walls, aiming, attack timing, blocking when an enemy winds up";
   const tips = turn
@@ -95,9 +97,8 @@ ${live ? `THE GAME IS LIVE: it keeps running in real time while you think${watch
 
 HOW IT WORKS: you give plain-word orders; an autopilot carries them out frame by frame (${does}). You decide WHAT to do and WHY. After every order you get a short text observation: ${turn ? "the game's own fields (score, whose turn, your hand, the phase...), why the order stopped, the choices you can pick, dialogue, recent events" : defense ? "your base's hp and the game's stats, why the order stopped, the enemies on the field (closest first, cells from the base, how soon they arrive), dialogue, recent events" : "your hp and stats, why the order stopped, what is near (distance in map cells and compass direction, north = up), a small map, dialogue, recent events"}.
 
-COMMANDS (run with your Bash tool, one at a time, exactly as written: the full path, no cd, nothing chained with && or ;. Each returns in a few seconds):
-  start:  ${start}
-  order:  ${S} "<orders>"
+${started ? `YOUR SESSION IS ALREADY RUNNING: it is called ${name} and was started and set up for you. Never start, stop or restart a session; go straight to orders (begin with look or a screenshot).\n\n` : ""}COMMANDS (run with your Bash tool, one at a time, exactly as written: the full path, no cd, nothing chained with && or ;. Each returns in a few seconds; keep any one wait or order to about 60 s of game time, since a longer one can outlast your Bash call):
+${started ? "" : `  start:  ${start}\n`}  order:  ${S} "<orders>"
   look:   ${S} look${live ? `
   next:   ${S} next         (keep your order running; returns at the next important moment or after ~4 s)` : ""}
   screen: ${S} shot          (prints a PNG path: open it with your Read tool to SEE the game)
@@ -109,13 +110,13 @@ COMMANDS (run with your Bash tool, one at a time, exactly as written: the full p
 ${live ? "SPEED: every turn, send ONLY the next command. No text before or after it, no plans written out: typing costs you time while the game plays on. Think briefly, act." : `TURNS: send only the next command each turn (no commentary), but think it through first: the game waits for you${watch ? " (a person is watching, and each order plays at real speed)" : ""}, so use that time to pick the best move${turn ? "" : defense ? ": what to fire at, when to use a special, what to buy" : ": weapon for the range, cover, when to back off"}.`}
 
 ORDERS (chain several with ";"):
-${card.split("\n").map((l) => `  ${l}`).join("\n")}
+${cardAll.split("\n").map((l) => `  ${l}`).join("\n")}
 ${turn ? "Pick choices by their number or by words from their label, as the observation lists them." : defense ? 'Name enemies as the observation lists them (a type like Grunt, an exact one like Grunt#5), or just "enemies".' : 'Name things exactly as the observation lists them (a type like Wolf, an exact one like Wolf#5, a name, or "nearest enemy", "item").'}${controls ? `\nThe game's controls (for press/hold): ${controls}.` : ""}
 
 PLAY WELL:
 - Read each observation fully: the result line (${live ? "✔ done / ✖ failed / ⚠ something important / ⏩ still running" : "✔ done / ✖ failed / ⚠ interrupted / ⏱ time"}) tells you what happened and why.
 - Follow the game's own goal and hints ("goal:" and "game says:" lines)${profile === "topdown" ? " and talk to characters" : ""}.
-${tips}
+${tips}${gestures ? `\n- Touch the screen directly when the choices don't cover it: "tap x,y" (game pixels, as the rects and screen points in the observation), "drag x1,y1 -> x2,y2" or "drag left 150" to pan, "zoom in" / "zoom out" (a two-finger pinch) to see more or less. Take a screenshot after a camera move to see what changed.` : ""}
 - If an order fails, read the message and try something different (another route, explore, another target). Don't repeat the same failing order more than twice.
 - Take a screenshot when you're unsure what's going on, when the text seems wrong, and at least once early on.
 - You can't hear the game: the "sounds:" part of the events line (when the game reports sounds) says what it played after your order (a "deny" sound, or "sounds: none", after a press usually means the press did nothing).

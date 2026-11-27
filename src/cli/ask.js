@@ -146,7 +146,9 @@ export async function evalCommand(pos, opt) {
       out.push(row);
       if (!opt.json) {
         console.log(`— ${fmtF(f, fps)}`);
-        for (const x of exprs) { const v = row.values[x]; console.log(`   ${x}  =  ${v && v.error ? `✖ ${v.error}` : fmt(v, 200)}`); }
+        // --width N widens the cut (200 chars), --full (or --width 0) prints each value whole
+        const width = opt.full || opt.width === "0" || opt.width === 0 ? Infinity : opt.width && opt.width !== true && +opt.width > 0 ? +opt.width : 200;
+        for (const x of exprs) { const v = row.values[x]; console.log(`   ${x}  =  ${v && v.error ? `✖ ${v.error}` : fmt(v, width)}`); }
       }
     }
     const errs = printLogs(await s.drainLogs());

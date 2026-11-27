@@ -129,18 +129,18 @@ of a second. `--config DIR` or `--config file.json` (e.g. `witness.web.json` bes
 
 | command | options | what it does |
 |---|---|---|
-| `play start` | `--name t1` `--goal "…"` `--persona P` `--seed N` `--scene S` `--params JSON` `--wall-minutes 20` `--idle 300` `--until "<expr>"` `--game-hours N` `--clock "<expr>"` `--allow-calls` `--no-map` `--lazy-draw` `--model NAME` `--out DIR` `--force` `--json` `--live` `--watch` `--speed 1` `--horizon 4` `--pause-after 15` | Launches the game and a detached session daemon, prints the first observation (with the goal, the controls and the order card). `--wall-minutes`: a hard stop after that many real minutes (`--minutes` is its old name here). `--until` / `--game-hours`: see [Playing until a game time](#playing-until-a-game-time---until---game-hours). `--live` / `--watch`: see [Live mode](#live-mode-and-watching). `--lazy-draw`: the same as `play.lazyDraw`. |
+| `play start` | `--name t1` `--goal "…"` `--persona P` `--seed N` `--scene S` `--params JSON` `--wall-minutes 20` `--idle 300` `--until "<expr>"` `--game-hours N` `--clock "<expr>"` `--allow-calls` `--no-map` `--lazy-draw` `--model NAME` `--out DIR` `--force` `--json` `--live` `--watch` `--speed 1` `--horizon 4` `--pause-after 15` `--setup "<orders>"` | Launches the game and a detached session daemon, prints the first observation (with the goal, the controls and the order card). `--setup`: see [Setup orders](#setup-orders-and-a-session-you-started-yourself). `--wall-minutes`: a hard stop after that many real minutes (`--minutes` is its old name here). `--until` / `--game-hours`: see [Playing until a game time](#playing-until-a-game-time---until---game-hours). `--live` / `--watch`: see [Live mode](#live-mode-and-watching). `--lazy-draw`: the same as `play.lazyDraw`. |
 | `play do "<orders>"` | `-s t1` `--for S` `--json` | Turn-based: runs an order chain until it's done, failed, interrupted by a wake event, or hits the time cap. Live: replaces the plan at once and answers at the first of done/failed, an important event, or the horizon (`--for S`, default 4 s); the game keeps going. Prints the observation. |
 | `play look` | `-s t1` `--shot` `--scale K` `--json` `--wait` `--for S` `--full` | The observation now (turn-based: no game time passes). Live `--wait`: keep the plan and answer at the next important event or the horizon. `--full`: the game's texts uncut (dialogue, notice, menu and screen text, which observations cut at `play.textCap`) and the latest game call's answer, uncut (an order's answer shows the first `play.resultChars`, 800, and says when it cut). |
 | `play next` | `-s t1` `--for S` | Live mode: the same as `look --wait`. |
-| `play shot` | `-s t1` `--scale K` | Screenshot → PNG path (open it with the Read tool). Frames narrower than 600 px are upscaled 2× (nearest). Web games: the whole screen when the page has buttons or text over or next to the canvas (a DOM HUD), else the canvas (`play.shotCapture`); a second line says which (`captured the screen: the page has 4 buttons/text over or next to the canvas ("LOCK ON", "FRAG", …)`). `look --shot` and the automatic shots choose the same way. |
+| `play shot` | `-s t1` `--scale K` `--settle [S]` | Screenshot → PNG path (open it with the Read tool). `--settle` (or `play.shotSettle`, seconds): first let the game run until two pictures in a row are the same, at most S (1.5) game seconds, so a sheet sliding in after a tap is whole in the shot; a second line says `settled after 0.4s` (or `still changing after 1.5s` for a looping animation). The frames it runs are recorded like any others. `look --shot --settle` does the same. Frames narrower than 600 px are upscaled 2× (nearest). Web games: the whole screen when the page has buttons or text over or next to the canvas (a DOM HUD), else the canvas (`play.shotCapture`); a second line says which (`captured the screen: the page has 4 buttons/text over or next to the canvas ("LOCK ON", "FRAG", …)`). `look --shot` and the automatic shots choose the same way. |
 | `play note "<text>"` | `--bug` `--confusing` `--fun` `--idea` `--shot` `-s t1` | Adds a note to the timeline and a mark to the replay. `--bug` notes always take a screenshot. |
 | `play end` | `-s t1` `--fun 1-5` `--difficulty 1-5` `--feedback '…'` `--all` | Writes report.md/report.json/coverage.png and the final replay, stops the game and the daemon. |
 | `play stop` | `-s t1` or `--all` | Same as `end`, without feedback (reason "stopped by the main agent"). Kills the daemon and game if they don't exit within 15 s. |
 | `play status` | `-s t1` | Game time, frame, orders and notes of a live session; state and summary of an ended one. |
 | `play list` | `--clean` | All sessions in the registry (● live, ○ ended). `--clean` kills unresponsive sessions (daemon and game), marks dead ones ended, and drops entries older than 7 days or whose folder was deleted. |
 | `play report` | `[name\|dir]` `--json` | Prints report.md (or report.json). report.json is also updated after every order while a session runs. |
-| `play brief` | `--goal` `--persona` (newbie) `--minutes` (4 GAME minutes) `--until "<expr>"` `--game-hours N` `--wall-minutes M` `--name` (t1) `--seed` `--scene` `--params` `--model` `--extra "…"` `--live` `--watch` | Prints the tester prompt. The budget is game time (or `--until` / `--game-hours`); `--wall-minutes` adds a hard real-time stop to its start line. `--extra` (or `play.brief` in witness.json) adds a "notes from the developer" paragraph. `--live` / `--watch` print the live-mode variant (decide quickly, prefer longer orders, `play next`) and put the flag in its start command. |
+| `play brief` | `--goal` `--persona` (newbie) `--minutes` (4 GAME minutes) `--until "<expr>"` `--game-hours N` `--wall-minutes M` `--name` (t1) `--seed` `--scene` `--params` `--model` `--extra "…"` `--live` `--watch` `--setup "<orders>"` `--started t1` | Prints the tester prompt. `--started t1`: for a session you started (and set up) yourself: no start line, and the tester is told the session is running and never to start or stop one. `--setup`: goes on the start line. The budget is game time (or `--until` / `--game-hours`); `--wall-minutes` adds a hard real-time stop to its start line. `--extra` (or `play.brief` in witness.json) adds a "notes from the developer" paragraph. `--live` / `--watch` print the live-mode variant (decide quickly, prefer longer orders, `play next`) and put the flag in its start command. |
 | `play suggest` | `--seed` `--scene` `--params` `--write` | Probes the game (holds each key for 0.35 s from a fresh reset) and proposes a `"play"` config, plus which snapshot conventions the game follows. `--write` merges it into witness.json. It runs one game process. |
 | `play check` | `--seed` `--scene` `--params` `--at S` `--json` | Is the snapshot playtest-ready? One snapshot from a fresh reset, checked against [the list](#playtest-ready-snapshots): ✔ / ✖ (what to add, what it unlocks) / ? (not visible now). Runs one game process. |
 | `play batch` | `--goals FILE` `--persona P` `--model sonnet` `--effort low` `--parallel 2` `--minutes 3` (GAME minutes) `--wall-minutes M` `--until "<expr>"` `--game-hours N` `--timeout M` (wall) `--seed` `--scene` `--params` `--live` `--out DIR` `--dry-run` | Runs one headless tester (`claude -p`) per goal, at most 2 at once, and prints a combined summary. See [Batch runs](#batch-runs-witness-play-batch). |
@@ -211,6 +211,26 @@ so instead of "not here".
 chains only as `next,`, `. Next` or at the start of an order (`goto Inn, next, talk guard`), so `talk to the next guard`
 and `fight next wolf` stay one order; a bare `next` piece is dropped. The chain stops at the first failure. Commas
 never split otherwise (`12,5` is a cell).
+
+**Screen gestures** (any profile; touch games, cameras). Coordinates are game pixels, 0,0 top-left: the same as the
+rects and screen points of the observation (`state.ui`, choices' `rect`). They go to the game as touch input (finger 0,
+and finger 1 for a pinch, one move per frame), recorded like any input so a replay plays the same fingers;
+`play.gestures: "mouse"` sends clicks, a left-button drag and the wheel instead. A point off the screen is refused,
+nothing sent. Each answers what it did (`✔ done: dragged 275,487.5 → 175,487.5 in 0.4s`); take a shot to see what the
+camera did.
+
+| order | meaning |
+|---|---|
+| `tap x,y` · `tap x,y twice` | a tap (down, up `play.controls.tapFrames` later); `tap e` (a key name) is still `press e` |
+| `hold x,y [s]` · `long press x,y` | a finger held there (0.8 s) |
+| `drag x1,y1 -> x2,y2 [s]` (also `to`) | one finger from a to b (0.4 s), one move per frame |
+| `drag left\|right\|up\|down [px\|%] [from x,y] [s]` | the finger moves that way (a quarter of the screen; from the middle unless `from`), so the view usually pans the other way |
+| `swipe x1,y1 -> x2,y2` · `swipe left\|right` | a fast drag (0.15 s; half the screen). `swipe up\|down` is still `scroll` |
+| `pinch out\|in [px\|%] [at x,y] [s]` | two fingers apart (`out`, zoom in) or together (`in`, zoom out) around a point (the middle): the gap changes by px (30% of the shorter side) |
+| `zoom in\|out [at x,y]` | `pinch out` / `pinch in` |
+
+The brief puts these on the tester's order card for the `turn` and `defense` profiles and whenever `play.gestures` is
+set; `witness play orders` lists them.
 
 **Errors** are one line plus a hint:
 * parse errors (exit 2): `✖ "atack wolf": unknown order "atack" — did you mean "attack"?`
@@ -649,6 +669,47 @@ no movement: the observation is the game's own fields and the choices it offers,
   scene or phase, hand, dialogue, outcome), and `witness play suggest` proposes `"profile": "turn"` (with `show`)
   when the snapshot has choices or `yourTurn` and no player position.
 
+* **Picking by words**: an exact label (also without a trailing ` [id]`, or the id itself) beats the words as whole
+  words, which beat a substring: `pick Rooms` takes `Rooms [build_tab_rooms]` over `room: Restrooms`.
+* **Clipped choices**: a choice with `clipped: true`, `visible: false` or `hidden: true` (drawn inside a scrolling list,
+  outside what shows) is listed as `(clipped: scroll to it first)`; a click `pick` refuses it (nothing sent), and
+  `scroll to` wheels over its list (the nearest shown choice in its column) until it isn't clipped.
+* **Where the wheel goes**: `scroll down [n] in <choice>` (its centre) or `at x,y`; with no place given and a clipped
+  choice listed, over that choice's list; else the page middle (DOM pages) or the pointer. A 3D view under a sheet no
+  longer takes the scroll meant for the sheet. `drag` inside a list is the other way to scroll it.
+* **Waits in a game that never stops**: `wait 60 quiet` runs its 60 s unless a dialogue opens, the scene changes or the
+  game ends (choices changing and `yourTurn` don't end it); `play.waitWakes` sets this for every wait. The brief tells
+  testers to keep one wait or order to about 60 s of game time (a longer one can outlast their Bash call).
+* **Shots in turn games** settle by default (`play.shotSettle` 1 s): a sheet sliding in after a tap is whole in the shot.
+* **Tap games** (buttons as `state.ui` entries in the `measure ui` convention: `{id, kind, rect, text, tap, disabled}`):
+  `play check` on a game with no `play` section checks it as `"profile": "turn"` when the snapshot has `tap: true` ui
+  entries and no player position, and offers them as the choices; `play suggest --write` writes
+  `"choices": "(state.ui || []).filter((u) => u && u.tap).map((u) => ({ label: u.text ? u.text + ' [' + u.id + ']' : String(u.id), id: u.id, rect: u.rect, legal: !u.disabled }))"`,
+  `"pick": "click"`, `"yourTurn": "true"` (a real-time tap game is always the player's move), the other ui texts as
+  `screenText`, and `"gestures": "touch"`. Things that aren't buttons (rooms on a map, a 3D world) can be added to
+  `play.choices` with a screen point (`{label, id, pos: [x, y]}`); testers can also tap, drag and pinch (above).
+
+### Setup orders and a session you started yourself
+
+`play start --setup "<orders>"` (or `play.setup` in witness.json, or `"setup"` in a batch goal) runs an order chain
+right after the start, before the tester's first look: e.g. `--setup "call start_level 3 500; call stars_live"`.
+`call` is allowed there even without `--allow-calls`, and nowhere after (the tester's `call` stays refused). The setup
+is recorded like any order (the replay plays it too), marked `setup: true` in report.json, on the timeline, and in a
+`▸ setup (…): ✔ …` line of `play start`; `--until` / `--game-hours` count from its end. A setup that fails fails the
+start (`the setup orders failed (…): …`), so a tester never plays a half-set-up game.
+
+To hand a tester a session you started yourself (your own setup calls, your own environment), print its brief with
+`play brief --started t1 …`: no start line, and "YOUR SESSION IS ALREADY RUNNING … never start, stop or restart a
+session". It warns when no session t1 is running.
+
+**Per-session folders.** `launch.env` values may use `{session}` (the playtest's name; for other commands
+`<command>-<slot>`, e.g. `test-2`), `{slot}` (the machine-wide process slot this launch holds: two running games
+never share one), `{tmp}` (the OS temp folder), `{root}` (the project folder) and `{pid}`. A value that used one and
+is a folder path is created. `"launch": {"env": {"APPDATA": "{tmp}/mygame-{session}"}}` gives every playtest and test
+stream its own save folder (a game whose reset erases its save then never touches yours); `play start` prints
+`▸ launch.env: APPDATA=…`. A replay gets its own folder (`replay-<slot>`). Applies to command launches (not
+`launch.url` pages).
+
 ### The `defense` profile (static, tower and base defense games)
 
 For games where you never move: a fort, a tower or a base sits still and enemies come to it in waves; you fire, tap
@@ -772,6 +833,10 @@ The key-based defaults come from `hello.keys`. If the game's hello doesn't list 
 | `show` | auto | turn profile: the fields the observation shows (`["score", "hand", "state.trick", {"label": "trump", "expr": "state.round.trump"}]`) |
 | `pick` | `"auto"` | how a pick reaches the game: `{"call": "<fn>", "args": ["id"]}`, `"click"`, `"keys"` |
 | `turnWait` | 30 | seconds a bare `wait` may wait for your turn (turn profile) |
+| `waitWakes` | all of `["turn", "choices", "dialogue", "scene", "over"]` | turn profile: what ends a `wait` before its time. A tycoon whose choices change all the time and where it is always your turn: `["dialogue", "scene", "over"]` (a bare `wait` then waits `turnWait`); `[]`: only time. `wait 60 quiet` is the same as `["dialogue", "scene", "over"]` for one wait |
+| `gestures` | `"touch"` | how screen gestures (`tap x,y`, `drag`, `swipe`, `pinch`, `zoom`) reach the game: `"touch"` (fingers) or `"mouse"` (clicks, a left-button drag, the wheel for zoom) |
+| `setup` | none | orders run before the tester's first look, calls allowed there only (the same as `play start --setup`) |
+| `shotSettle` | 0 (turn: 1) | seconds: every `play shot` / `look --shot` first waits until the picture stops changing (the same as `--settle S`) |
 | `scroll` | `{"step": 200}` | the `scroll` order: `step` = px of wheel per `scroll down 1`; `{"call": "<fn>", "args": ["id"]}` makes `scroll to <choice>` call the game (`"args"` as `pick`'s) instead of measuring the page |
 | `textCap` | `{dialogue: 600, notice: 600, menu: 600, screen: 1200}` | characters of the game's texts an observation shows before it says `(cut, N more chars; look --full)`: a number for all, or per field (`{"dialogue": 800, "notice": 600}`); 220 / 140 / 140 before 0.7.8 |
 | `screenText` | `state.screenText` | an expression for the game's full readable text of the current screen (a string, or a list of lines), shown as `screen text:` |
@@ -891,7 +956,9 @@ witness/playtests/<name>/        (<name>-2, -3 … if it exists; --out DIR chang
   `WITNESS_PLAY_MAX_WEB` web-game sessions (default 1: each is a headless browser), unless `--force` (not for a batch
   tester). Entries that don't answer (a crash, a reboot) are checked first and don't hold a slot. Each session is one
   game plus one light daemon. Every game or browser launch, playtests included, also takes a slot of the machine-wide
-  budget (`WITNESS_MAX_PROCS`, default 3; `WITNESS_MAX_BROWSERS`, default 1): a daemon waits up to
+  budget (`WITNESS_MAX_PROCS`, default 3; `WITNESS_MAX_BROWSERS`, default 1; `WITNESS_PLAY_SLOTS`, default 0, adds that
+  many slots only playtest sessions may take, so builders' test streams holding every slot don't keep a tester
+  waiting; not while a game is open): a daemon waits up to
   `WITNESS_BUDGET_WAIT` seconds (default 90) for one, and `start` shows its "waiting for a free slot" lines (each
   holder and how long it has run). While the owner has a game open (an exe under a Steam, Epic, GOG, Xbox or EA game
   folder, or `Desktop\Embervale.exe`; `WITNESS_GAME_RE` / `WITNESS_GAME_EXCLUDE_RE` adjust it) the caps are at most

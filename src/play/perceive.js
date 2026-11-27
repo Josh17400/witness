@@ -71,6 +71,8 @@ export function normChoices(v) {
       n: out.length + 1, label, id: o ? o.id ?? o.value ?? o.label ?? o.text ?? i : c, key: o && o.key != null ? String(o.key) : null, rect,
       legal: !(o && (o.legal === false || o.enabled === false || o.disabled === true || o.allowed === false)),
       selected: !!(o && (o.selected === true || o.active === true || o.checked === true)), raw: c,
+      // drawn clipped inside a scrolling list (or not visible): a click would hit what is drawn there instead
+      hidden: !!(o && (o.clipped === true || o.visible === false || o.hidden === true)),
     });
   });
   return out.length ? out : null;

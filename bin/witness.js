@@ -123,7 +123,8 @@ const CMD_HELP = {
                that differed within it get a note line. Also used by "match" steps.
   An adapter without 'reset' gets a fresh game process for every test (not possible with --attach: one test at a
   time there); measure steps need 'reset'.`,
-  eval: `witness eval [--at 0.5,2,90f] "expr" ["expr2" ...] [--input ...] [--json]
+  eval: `witness eval [--at 0.5,2,90f] "expr" ["expr2" ...] [--input ...] [--json] [--width N | --full]
+  --width N   cut each printed value at N characters (default 200); --full (or --width 0) prints values whole
   --keys      every path in the snapshot: vectors inline, long arrays elided, entities grouped by type with the union
               of their fields (Wolf ×3: hp ∈ 1..3, state ∈ {idle, chase}); "~" marks paths that changed since frame 0
   --summary   a one-screen summary of the state at each time

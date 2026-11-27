@@ -6,7 +6,7 @@ import { norm, len, sub, add, scale, dist2, dot, perp, compass, dirVector, r1, f
 import { controlLabel, parseControl, canMove } from "./config.js";
 import { makeProfile, moveControls, lookOf } from "./profiles.js";
 import { PlatformRunner, SAFE_STATES } from "./platformer.js";
-import { OrderError, resolveTarget, ORDER_CARD_TURN, ORDER_CARD_DEFENSE } from "./orders.js";
+import { OrderError, resolveTarget, ORDER_CARD_TURN, ORDER_CARD_DEFENSE, ORDER_CARD_GESTURES } from "./orders.js";
 import { thingLabel } from "./perceive.js";
 import { DotClassifier } from "./events.js";
 import { parseWitnessInput } from "../core/input-spec.js";
@@ -939,6 +939,22 @@ class StateWatch {
 }
 
 /** Find a choice by number or by words of its label. Throws OrderError listing the choices. */
+/** The centre of a rect [x, y, w, h] (or a point [x, y]), rounded. */
+const centreOf = (r) => (r.length >= 4 ? [Math.round(r[0] + r[2] / 2), Math.round(r[1] + r[3] / 2)] : [Math.round(r[0]), Math.round(r[1])]);
+/**
+ * A point over the scrolling list a clipped choice `h` is in: the centre of the nearest shown choice in the same
+ * column (their x ranges overlap) and on the same side of the list, else between the shown ones of that column, else
+ * the clipped one's own centre.
+ */
+export function listPoint(w, h) {
+  const [hx, hy] = centreOf(h.rect), hw = h.rect.length >= 4 ? h.rect[2] : 0;
+  const col = (w.choices || []).filter((c) => c !== h && !c.hidden && c.rect && c.rect.length >= 4
+    && c.rect[0] < h.rect[0] + Math.max(hw, 1) && c.rect[0] + c.rect[2] > h.rect[0]);
+  if (!col.length) return [hx, hy];
+  const best = col.map((c) => [c, Math.abs(centreOf(c.rect)[1] - hy)]).sort((a, b) => a[1] - b[1])[0][0];
+  return centreOf(best.rect);
+}
+
 export function matchChoice(choices, o) {
   const list = () => choices.slice(0, 12).map((c) => `${c.n}) ${clip(c.label, 40)}`).join("  ") + (choices.length > 12 ? `  … (${choices.length} in all)` : "");
   if (!o.optionText) {
@@ -948,11 +964,15 @@ export function matchChoice(choices, o) {
     return c;
   }
   const q = o.optionText.toLowerCase().trim(), norm = (s) => String(s).toLowerCase().replace(/[^\p{L}\p{N}♠♣♥♦]+/gu, " ").trim();
-  const words = norm(q).split(" ").filter(Boolean);
+  const words = norm(q).split(" ").filter(Boolean), nq = norm(q);
   let best = null, bs = 0;
   for (const c of choices) {
     const l = c.label.toLowerCase(), nl = norm(l), lw = new Set(nl.split(" "));
-    let s = l === q || nl === norm(q) ? 1000 : l.includes(q) ? 500 : 0;
+    // the label without a trailing " [id]" (play.choices labels like "Rooms [build_tab_rooms]")
+    const base = l.replace(/\s*\[[^\]]*\]\s*$/, ""), nb = norm(base);
+    // exact (label, its base, or the id) > the words as whole words ("Rooms" in "Rooms [tab]", not in "Restrooms") > a substring
+    let s = l === q || nl === nq || base === q || nb === nq ? 1000 : String(c.id).toLowerCase() === q ? 900
+      : nq && (` ${nb} `.includes(` ${nq} `)) ? 700 - Math.min(99, nb.length) / 100 : nq && (` ${nl} `.includes(` ${nq} `)) ? 600 : l.includes(q) ? 500 : 0;
     if (!s) {
       const whole = words.filter((x) => lw.has(x)).length, part = words.filter((x) => !lw.has(x) && x.length > 2 && nl.includes(x)).length;
       s = whole + part >= Math.ceil(words.length / 2) ? whole * 10 + part * 4 + (whole + part === words.length ? 5 : 0) : 0;
@@ -1004,6 +1024,8 @@ class Pick extends Behaviour {
       if (how === "click") {
         const r = c.rect;
         if (!r) return this.fail(`choice ${c.n} has no rect or pos to click (give choices a rect, or set play.pick)`);
+        // clipped inside a scrolling list (clipped: true / visible: false): a click there hits whatever is drawn over it
+        if (c.hidden) return this.fail(`${this.desc.replace(/^picked/, "can't pick")}: it is clipped (inside a list, below or above what shows; nothing sent): "scroll to ${shortWords(c.label)}" first, then pick again`);
         const x = Math.round(r.length >= 4 ? r[0] + r[2] / 2 : r[0]), y = Math.round(r.length >= 4 ? r[1] + r[3] / 2 : r[1]);
         // its centre isn't on the screen: a finger can't reach it there (nothing sent)
         // (only against a size the game declared: a guessed 640×360 would refuse clicks on a bigger window)
@@ -1074,16 +1096,20 @@ class WaitTurn extends Behaviour {
     super(o, ap, w);
     this.cap = o.untimed ? (o.forS ?? ap.cfg.turnWait) : o.seconds;
     this.sig0 = choiceSig(w); this.dlg0 = w.dialogue ? JSON.stringify(w.dialogue) : null; this.turn0 = w.yourTurn; this.scene0 = w.scene;
-    this.already = o.untimed && w.yourTurn === true;
+    // what ends it early: play.waitWakes (default all of turn, choices, dialogue, scene, over); "wait 60 quiet" only
+    // dialogue, scene and over (a tycoon's choices change all the time and it's always your turn)
+    this.wakes = o.quiet ? new Set(["dialogue", "scene", "over"]) : ap.cfg.waitWakes;
+    this.already = o.untimed && w.yourTurn === true && this.wakes.has("turn");
     this.over0 = !!(w.won || w.dead || w.over);
   }
   tick(w) {
+    const k = this.wakes;
     if (this.already) return this.done("it's already your turn");
-    if ((w.won || w.dead || w.over) && !this.over0) return this.done(w.won ? "the game reports a win" : "the game is over");
-    if (w.yourTurn === true && this.turn0 !== true) return this.done(`your turn${w.choices ? ` (${w.choices.length} choice${w.choices.length === 1 ? "" : "s"})` : ""}`);
-    if (w.dialogue && JSON.stringify(w.dialogue) !== this.dlg0) return this.done(`a dialogue: ${w.dialogue.speaker ? `${w.dialogue.speaker}: ` : ""}"${clip(w.dialogue.text, 80)}"`);
-    if (w.scene !== this.scene0 && w.scene != null) return this.done(`scene ${w.scene}`);
-    if (choiceSig(w) !== this.sig0 && this.age > 0.05) {
+    if (k.has("over") && (w.won || w.dead || w.over) && !this.over0) return this.done(w.won ? "the game reports a win" : "the game is over");
+    if (k.has("turn") && w.yourTurn === true && this.turn0 !== true) return this.done(`your turn${w.choices ? ` (${w.choices.length} choice${w.choices.length === 1 ? "" : "s"})` : ""}`);
+    if (k.has("dialogue") && w.dialogue && JSON.stringify(w.dialogue) !== this.dlg0) return this.done(`a dialogue: ${w.dialogue.speaker ? `${w.dialogue.speaker}: ` : ""}"${clip(w.dialogue.text, 80)}"`);
+    if (k.has("scene") && w.scene !== this.scene0 && w.scene != null) return this.done(`scene ${w.scene}`);
+    if (k.has("choices") && choiceSig(w) !== this.sig0 && this.age > 0.05) {
       if (w.yourTurn === false) { this.sig0 = choiceSig(w); }   // the others' moves show up while it isn't your turn: keep waiting
       else return this.done(`the choices changed (${w.choices ? w.choices.length : 0} now)`);
     }
@@ -1121,6 +1147,21 @@ class Scroll extends Behaviour {
     return this.run();
   }
   mid() { const [W, H] = this.ap.size || [640, 360]; return [Math.round(W / 2), Math.round(H / 2)]; }
+  /**
+   * Where the wheel goes for scroll down|up: "at x,y", "in <choice>" (its centre), else, when some choice is clipped
+   * (inside a scrolling list), over the list it's in (listPoint); null: the default (the page middle / the pointer).
+   */
+  aim(w) {
+    const o = this.o;
+    if (o.at) return o.at.map(Math.round);
+    if (o.inOption != null || o.inText) {
+      const c = matchChoice(w.choices || [], { option: o.inOption, optionText: o.inText });
+      if (!c.rect) throw new OrderError(`"${o.text}": ${c.n}) "${clip(c.label, 40)}" has no rect to scroll over (use "at x,y")`);
+      return centreOf(c.rect);
+    }
+    const h = (w.choices || []).find((c) => c.hidden && c.rect);
+    return h ? listPoint(w, h) : null;
+  }
   tick(w, want) {
     const ap = this.ap, cfg = ap.cfg, o = this.o;
     const settled = () => ap.t - this.waitT >= 3 / ap.fps - 1e-9;
@@ -1130,7 +1171,7 @@ class Scroll extends Behaviour {
       case "page0": case "wheel": {
         if (!this.p0asked) { this.p0asked = true; return this.eval(measureExpr({ page: true }), this.phase); }
         if (!this.got()) return this.run();
-        const p0 = this.p0 = this.page(), at = p0 && !p0.canvas ? this.mid() : null;
+        const p0 = this.p0 = this.page(), at = this.aim(w) || (p0 && !p0.canvas ? this.mid() : null);
         if (this.phase === "wheel") return this.wheel(want, (o.dir === "up" ? -1 : 1) * (o.n || 1) * this.step, at, "after");
         const dy = p0 ? (o.dir === "top" ? -p0.y : p0.max - p0.y) : (o.dir === "top" ? -1 : 1) * 50 * this.step;
         if (p0 && !dy) return this.done(`already at the ${o.dir} (page ${p0.y} of ${p0.max} px)`);
@@ -1173,6 +1214,13 @@ class Scroll extends Behaviour {
           const r = cur ? cur.rect : this.tries ? null : this.choice && this.choice.rect, [, H] = ap.size || [640, 360];
           if (r) {
             const y = r.length >= 4 ? r[1] + r[3] / 2 : r[1];
+            // clipped inside a scrolling list (on the screen, but not shown): wheel over the list toward it
+            if (cur && cur.hidden) {
+              if (this.tries >= 4) return this.fail(`scroll to ${this.name}: still clipped after ${this.tries} wheels (${Math.abs(this.sent)} px): try "drag" inside the list, or the game has to bring it into view`);
+              const lp = listPoint(w, cur), dy = y - lp[1];
+              this.tries++; this.lastY = Math.round(y);
+              return this.wheel(want, Math.sign(dy || 1) * Math.max(this.step / 2, Math.min(3 * this.step, Math.abs(dy))), lp, "settle");
+            }
             if (y >= 0 && y < H) return this.done(this.tries ? `scrolled ${Math.abs(this.sent)} px ${this.sent > 0 ? "down" : "up"}: ${this.name} is on screen now (its centre at y ${Math.round(y)} of ${H})` : `${this.name} is on screen already (its centre at y ${Math.round(y)} of ${H})`);
             if (this.tries && this.lastY === Math.round(y)) return this.fail(`scroll to ${this.name}: the wheel didn't move it (still at y ${Math.round(y)} of ${H}): this game doesn't scroll with the wheel; give it a play.scroll call`);
             if (this.tries < 3) { this.tries++; this.lastY = Math.round(y); return this.wheel(want, y - H / 2, null, "settle"); }
@@ -1305,6 +1353,79 @@ class Combo extends Behaviour {
   tick(w, want) {
     if (!this.sent) { for (const e of this.events) { const { frame, ...rest } = e; want.raw.push({ at: frame, ...rest }); } this.sent = true; return this.run(); }
     return this.age >= this.end + 1 / this.ap.fps ? this.done(`combo ${this.o.name}`) : this.run();
+  }
+}
+
+/**
+ * Screen gestures (tap x,y · hold x,y · drag · swipe · pinch / zoom): touch events at game pixels (play.gestures
+ * "mouse": clicks, mouse drags, the wheel for pinch), all sent at once with frame offsets like a combo, so a replay
+ * plays the same fingers. Done a few frames after the last finger lifts.
+ */
+class Gesture extends Behaviour {
+  constructor(o, ap, w) {
+    super(o, ap, w);
+    const [W, H] = ap.size || [640, 360], fps = ap.fps, mouse = ap.cfg.gestures === "mouse";
+    const mid = [W / 2, H / 2], short = Math.min(W, H);
+    const r1p = (p) => p.map((v) => Math.round(v * 10) / 10);
+    const on = (p, what) => {
+      if (!(p[0] >= 0 && p[1] >= 0 && p[0] <= W && p[1] <= H)) throw new OrderError(`"${o.text}": ${what} ${p.map((v) => Math.round(v)).join(",")} is off the screen (it is ${W}×${H} game pixels, 0,0 top-left)`, ORDER_CARD_GESTURES);
+      return r1p(p);
+    };
+    const frames = (s) => Math.max(1, Math.round((o.forS ?? s) * fps));
+    const ev = [], T = (at, id, p, phase) => ev.push(mouse ? null : { at, type: "touch", id, x: p[0], y: p[1], phase });
+    const M = (at, p, down) => ev.push(down == null ? { at, type: "mouse", x: p[0], y: p[1] } : { at, type: "mouse", x: p[0], y: p[1], button: 0, down });
+    const stroke = (a, b, n) => {   // finger 0 (or the left button) from a to b in n frames, one move per frame
+      if (mouse) { M(0, a); M(0, a, true); } else T(0, 0, a, "down");
+      for (let f = 1; f <= n; f++) { const k = f / n, p = r1p([a[0] + (b[0] - a[0]) * k, a[1] + (b[1] - a[1]) * k]); if (mouse) M(f, p); else T(f, 0, p, "move"); }
+      if (mouse) M(n, b, false); else T(n, 0, b, "up");
+      return n;
+    };
+    let end = 0;
+    if (o.kind === "tap") {
+      const p = on(o.at, "the tap point"), f = ap.cfg.controls.tapFrames;
+      for (let i = 0, t = 0; i < (o.times || 1); i++, t += f + 6) { if (mouse) { M(t, p); M(t, p, true); M(t + f, p, false); } else { T(t, 0, p, "down"); T(t + f, 0, p, "up"); } end = t + f; }
+      this.desc = `tapped ${p.join(",")}${o.times > 1 ? ` ${o.times}×` : ""}`;
+    } else if (o.kind === "hold") {
+      const p = on(o.at, "the point"), n = frames(o.seconds ?? 0.8);
+      if (mouse) { M(0, p); M(0, p, true); M(n, p, false); } else { T(0, 0, p, "down"); T(n, 0, p, "up"); }
+      end = n; this.desc = `held ${p.join(",")} for ${r1(n / fps)}s`;
+    } else if (o.kind === "drag" || o.kind === "swipe") {
+      let a, b;
+      if (o.to) { a = on(o.from, "the start"); b = on(o.to, "the end"); }
+      else {
+        const horiz = o.dir[0] !== 0, span = horiz ? W : H;
+        const d = o.dist ? (o.dist.pct ? (o.dist.v / 100) * span : o.dist.v) : (o.kind === "swipe" ? 0.5 : 0.25) * span;
+        a = o.from ? on(o.from, "the start") : r1p([mid[0] - o.dir[0] * d / 2, mid[1] - o.dir[1] * d / 2]);
+        a = on(a, "the start"); b = on([a[0] + o.dir[0] * d, a[1] + o.dir[1] * d], "the end (start + distance)");
+      }
+      const n = frames(o.seconds); end = stroke(a, b, n);
+      this.desc = `${o.kind === "swipe" ? "swiped" : "dragged"} ${a.join(",")} → ${b.join(",")} in ${r1(n / fps)}s${mouse ? " (mouse)" : ""}`;
+    } else if (o.kind === "pinch") {
+      const c = on(o.at || mid, "the pinch centre"), n = frames(o.seconds);
+      // the fingers move apart (or together) along the axis with more room around the centre, and stay on the screen
+      const vert = Math.min(c[1], H - c[1]) > Math.min(c[0], W - c[0]), room = Math.max(12, (vert ? Math.min(c[1], H - c[1]) : Math.min(c[0], W - c[0])) - 2);
+      const amt = o.amount ? (o.amount.pct ? (o.amount.v / 100) * short : o.amount.v) : 0.3 * short;   // how much the gap between the fingers changes
+      const lo = Math.max(6, Math.min(0.08 * short, room - amt / 2)), hi = Math.max(lo + 1, Math.min(room, lo + amt / 2));
+      const [r0, rN] = o.pinch === "out" ? [lo, hi] : [hi, lo];   // half the gap
+      if (mouse) {
+        ev.push({ at: 0, type: "mouse", x: c[0], y: c[1] }, { at: 0, type: "wheel", dy: o.pinch === "out" ? -300 : 300, x: c[0], y: c[1] });
+        end = 1; this.desc = `zoomed ${o.pinch === "out" ? "in" : "out"} at ${c.join(",")} (mouse wheel ${o.pinch === "out" ? "up" : "down"})`;
+      } else {
+        const at = (r) => (vert ? [r1p([c[0], c[1] - r]), r1p([c[0], c[1] + r])] : [r1p([c[0] - r, c[1]]), r1p([c[0] + r, c[1]])]);
+        const [a0, b0] = at(r0);
+        T(0, 0, a0, "down"); T(0, 1, b0, "down");
+        for (let f = 1; f <= n; f++) { const [a, b] = at(r0 + (rN - r0) * (f / n)); T(f, 0, a, "move"); T(f, 1, b, "move"); }
+        const [aN, bN] = at(rN); T(n, 0, aN, "up"); T(n, 1, bN, "up");
+        end = n;
+        this.desc = `pinched ${o.pinch} at ${c.join(",")} (fingers ${Math.round(2 * r0)} → ${Math.round(2 * rN)} px apart in ${r1(n / fps)}s: zoom ${o.pinch === "out" ? "in" : "out"})`;
+      }
+    }
+    this.events = ev.filter(Boolean); this.end = end; this.sent = false;
+  }
+  tick(w, want) {
+    if (!this.sent) { for (const e of this.events) want.raw.push(e); this.sent = true; this.ap.ctrl.mouse.x = this.events.at(-1)?.x ?? this.ap.ctrl.mouse.x; this.ap.ctrl.mouse.y = this.events.at(-1)?.y ?? this.ap.ctrl.mouse.y; return this.run(); }
+    // the last finger lifted, then 3 frames for the game to react (a sheet opening, the camera settling: shot --settle waits for it)
+    return this.age >= (this.end + 3) / this.ap.fps - 1e-9 ? this.done(this.desc) : this.run();
   }
 }
 
@@ -1657,7 +1778,7 @@ export class Autopilot {
       throw new OrderError(`"${o.text}": this is a turn-based / menu game, there's nothing to ${o.verb === "goto" || o.verb === "go" ? "walk to" : o.verb}`, ORDER_CARD_TURN);
     if (this.cfg.profile === "defense" && (DEFENSE_NO.test(o.verb) || (o.verb === "interact" && o.target)))
       throw new OrderError(`"${o.text}": this is a defense game, you don't move${o.verb === "pickup" || o.verb === "interact" ? " (collect things with the game's own control: press <it>)" : ""}`, ORDER_CARD_DEFENSE);
-    if ((!w.player || !w.player.p2) && this.cfg.profile !== "turn" && !/^(press|hold|wait|stop|set|call|choose|use|respawn|combo)$/.test(o.verb) && !(this.cfg.profile === "defense" && o.verb === "fight"))
+    if ((!w.player || !w.player.p2) && this.cfg.profile !== "turn" && !/^(press|hold|wait|stop|set|call|choose|use|respawn|combo|gesture|scroll)$/.test(o.verb) && !(this.cfg.profile === "defense" && o.verb === "fight"))
       throw new OrderError("there's no player in the game right now (an intro, a cutscene or a menu?)", "wait, or press the key the screen asks for (press enter)");
     try { return this.make1(o, w); }
     catch (e) {
@@ -1761,6 +1882,7 @@ export class Autopilot {
       });
       case "call": if (!cfg.allowCalls) throw new OrderError("calls are disabled in playtests (start with --allow-calls to enable them)"); return new CallOrder(o, this, w);
       case "combo": return new Combo(o, this, w);
+      case "gesture": return new Gesture(o, this, w);
       case "respawn": {
         // press confirm now and every 1.5 s while dead (a "press Enter" prompt often shows a second or so after the
         // death, and an earlier press is ignored); many games respawn on their own timer, so wait up to 8 s
@@ -1845,7 +1967,7 @@ export class Autopilot {
         return this.finish(b, { status: "fail", msg: `a dialogue is open (${w.dialogue.speaker || "someone"}: "${clip(w.dialogue.text, 60)}") — choose an option or press cancel first` }, want);
       // no player in the snapshot (a cutscene, an intro, a title screen): only orders that don't move can run
       if (!w.player || !w.player.p2) {
-        if (!(b instanceof Tap || b instanceof Wait || b instanceof Hold || b instanceof Instant || b instanceof Choose || b instanceof Pick || b instanceof WaitTurn || b instanceof CallOrder || b instanceof Scroll || (this.cfg.profile === "defense" && (b instanceof Fight || b instanceof Standing))))
+        if (!(b instanceof Tap || b instanceof Wait || b instanceof Hold || b instanceof Instant || b instanceof Choose || b instanceof Pick || b instanceof WaitTurn || b instanceof CallOrder || b instanceof Scroll || b instanceof Gesture || b instanceof Combo || (this.cfg.profile === "defense" && (b instanceof Fight || b instanceof Standing))))
           return this.finish(b, { status: "fail", msg: "there's no player in the game right now (an intro, a cutscene or a menu?) — wait, or press the key the screen asks for" }, want);
         const res0 = b.tick(w, want);
         if (res0.status === "call") { this.wantedMove = false; return { want, k: 1, status: "call", name: res0.name, args: res0.args }; }

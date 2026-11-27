@@ -1,5 +1,6 @@
 // Witness core: find witness.json, start the game in witness mode, return a connected Session.
 import fs from "node:fs";
+import os from "node:os";
 import path from "node:path";
 import { spawn, spawnSync } from "node:child_process";
 import { listen, WitnessError } from "./session.js";
@@ -229,6 +230,35 @@ export function movieDirs(args, cwd) {
   try { fs.mkdirSync(dir, { recursive: true }); return [dir]; } catch { return []; }
 }
 
+const ENV_VAR = /\{(session|slot|tmp|root|pid)\}/g;
+/**
+ * launch.env with placeholders: {session} (the playtest's name; else "<command>-<slot>", e.g. test-2), {slot} (the
+ * machine-wide process slot this launch holds, so two running games never share it; else the pid), {tmp} (the OS
+ * temp folder), {root} (the project folder), {pid}. A value that used one and is a folder path is created, so
+ * "APPDATA": "{tmp}/mygame-{session}" gives every session and test stream its own save folder. Returns {env, note}
+ * (note: the expanded values that used a placeholder, for play start to print; null when none did).
+ */
+export function expandEnv(env, { root = process.cwd(), slot = null, session = null } = {}) {
+  const out = {}, shown = [];
+  if (!env || typeof env !== "object") return { env: out, note: null };
+  const m = slot && slot.files && slot.files[0] ? /slot-(\d+)\.json$/.exec(slot.files[0]) : null;
+  const slotId = m ? m[1] : String(process.pid);
+  const cmd = (process.argv[2] || "run").replace(/[^\w-]+/g, "");
+  const vars = { session: session || process.env.WITNESS_PLAY_SESSION || `${cmd}-${slotId}`, slot: slotId, tmp: os.tmpdir(), root: path.resolve(root), pid: String(process.pid) };
+  for (const [k, v0] of Object.entries(env)) {
+    if (v0 == null) continue;
+    const v = String(v0);
+    if (!ENV_VAR.test(v)) { out[k] = v; continue; }
+    ENV_VAR.lastIndex = 0;
+    let x = v.replace(ENV_VAR, (_, n) => vars[n]);
+    const dir = path.isAbsolute(x) && !x.includes(path.delimiter) && !x.includes(";");
+    if (dir) { x = path.normalize(x); try { fs.mkdirSync(x, { recursive: true }); } catch { /* the game will say */ } }
+    out[k] = x;
+    shown.push(`${k}=${x}`);
+  }
+  return { env: out, note: shown.length ? shown.join(" ") : null };
+}
+
 /**
  * Start (or attach to) the game and return {session, stop(), restart(), proc, output()}.
  * opts: {attach, port, timeout, env, quiet, audio (false: no audio capture, for play sessions)}. A launch (not --attach) first takes a machine-wide heavy-process slot
@@ -249,7 +279,7 @@ export async function openGame(cfg, root, opts = {}) {
   const epoch = resolveEpoch(cfg);
   // opts.audio false (play sessions: nothing reads audio): the JS adapter captures none, its AudioContext clock runs on
   const noAudio = opts.audio === false;
-  let proc = null, browser = null, server = null, web = null;
+  let proc = null, browser = null, server = null, web = null, envNote = null;
   const out = [];
   const keep = (d) => { out.push(d.toString()); if (out.length > 400) out.splice(0, out.length - 400); };
   const killAll = async (grace = 2000) => {
@@ -274,7 +304,9 @@ export async function openGame(cfg, root, opts = {}) {
       const { openBrowserGame } = await import("./browser.js");
       ({ browser, server, web } = await openBrowserGame(launch, root, addr, keep, { query: { witness_epoch: epoch, ...(noAudio ? { witness_audio: 0 } : {}) } }));
     } else {
-      const env = { ...process.env, ...(launch.env || {}), ...(opts.env || {}), WITNESS_ADDR: addr, WITNESS: "1", ...(epoch != null ? { WITNESS_EPOCH: String(epoch) } : {}), ...(noAudio ? { WITNESS_AUDIO: "0" } : {}) };
+      const lenv = expandEnv(launch.env, { root, slot, session: opts.session });
+      envNote = lenv.note;
+      const env = { ...process.env, ...lenv.env, ...(opts.env || {}), WITNESS_ADDR: addr, WITNESS: "1", ...(epoch != null ? { WITNESS_EPOCH: String(epoch) } : {}), ...(noAudio ? { WITNESS_AUDIO: "0" } : {}) };
       movieDirs(launch.args, path.resolve(root, launch.cwd || "."));
       // posix: its own process group, so a stop or Ctrl-C takes the whole tree (a shell's game, a launcher's child)
       proc = track(spawn(launch.command, launch.args || [], {
@@ -307,7 +339,7 @@ export async function openGame(cfg, root, opts = {}) {
       setupReload(session, web, launch, srv, (opts.timeout || cfg.timeout || 60) * 1000);
     }
     const handle = {
-      session, proc, output: () => out.join(""),
+      session, proc, envNote, output: () => out.join(""),
       stop: async () => { await session.quit(); session.close(); await killAll(); },
       restart: async () => {
         if (attach) throw new WitnessError("can't restart a game Witness didn't launch (--attach): add 'reset' to the adapter");

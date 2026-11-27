@@ -238,7 +238,7 @@ function turnData(w, ctx) {
   const fields = {};
   for (const s of w.stats) fields[s.label] = s.value;
   return { t: +w.t.toFixed(2), frame: w.frame, profile: "turn", scene: w.scene, yourTurn: w.yourTurn, fields,
-    choices: (w.choices || []).map((c) => ({ n: c.n, label: c.label, id: c.id, legal: c.legal, selected: c.selected || undefined })),
+    choices: (w.choices || []).map((c) => ({ n: c.n, label: c.label, id: c.id, legal: c.legal, selected: c.selected || undefined, clipped: c.hidden || undefined })),
     dialogue: w.dialogue, goal: w.goal ? w.goal.text : null, notice: w.notice, screenText: w.screenText || null, dead: w.dead, over: w.over || false, won: w.won, result: ctx.result || null,
     events: (ctx.events || []).map((e) => ({ t: +e.t.toFixed(2), kind: e.kind, text: e.text })), sounds: ctx.sounds || null };
 }
@@ -270,7 +270,7 @@ function turnText(w, ctx) {
   const ch = w.choices || [];
   if (ch.length && !(w.dialogue && w.dialogue.options.length)) {
     const shown = ch.slice(0, 24);
-    const one = (c) => `${c.n}) ${clip(c.label, 56)}${c.selected ? " (selected)" : ""}${c.legal ? "" : " (not allowed)"}`;
+    const one = (c) => `${c.n}) ${clip(c.label, 56)}${c.selected ? " (selected)" : ""}${c.legal ? "" : " (not allowed)"}${c.hidden ? " (clipped: scroll to it first)" : ""}`;
     const lines = []; let line = "";
     for (const c of shown) { const x = one(c); if (line && line.length + x.length > 110) { lines.push(line); line = ""; } line += (line ? "   " : "") + x; }
     if (line) lines.push(line);

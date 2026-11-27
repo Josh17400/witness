@@ -5,6 +5,7 @@ import { thingLabel } from "./perceive.js";
 
 // multi-word verbs first (longest match wins)
 const VERBS = [
+  ["long press", "gesture"], ["long-press", "gesture"], ["drag", "gesture"], ["pinch", "gesture"], ["zoom", "gesture"],
   ["pick up", "pickup"], ["go to", "goto"], ["walk to", "goto"], ["move to", "goto"], ["run to", "goto"], ["head to", "goto"], ["travel to", "goto"],
   ["navigate to", "goto"], ["get to", "goto"], ["go over to", "goto"], ["walk over to", "goto"], ["return to", "goto"], ["go back to", "goto"],
   ["talk to", "talk"], ["talk with", "talk"], ["speak to", "talk"], ["speak with", "talk"], ["chat with", "talk"], ["chat to", "talk"],
@@ -55,13 +56,19 @@ export const ORDER_CARD_PLATFORMER = "run <left|right> [to x] · jump [left|righ
 export const ORDER_CARD_TURN = [
   "pick <n|words> (one of the choices: a card, a menu button, a move; by number or by words from its label)",
   "choose <n|words> (a dialogue option; pick works there too) · wait [s] (until your turn, new choices or a dialogue; cap s)",
+  "wait <s> quiet (the full s of game time: only a dialogue, a scene change or the game ending stops it; keep one wait to 60 s)",
   "press <key|control> [xN] · hold <key|control> <s> · stop",
-  "scroll <down|up> [n] · scroll top|bottom · scroll to <n|words> (a choice under a fixed bar or off screen: bring it into view)",
+  "scroll <down|up> [n] [in <choice>|at x,y] (the wheel goes there) · scroll top|bottom · scroll to <n|words> (a choice under a fixed bar, off screen or clipped: bring it into view)",
 ].join("\n");
 export const ORDER_CARD_DEFENSE = [
   "fight [enemies|thing] [for 25s] (stays put and attacks; waits for the next enemy when the field is empty; reaching the time is a success)",
   "press <key|control> [xN] · hold <key|control> <s> · wait [s] [quiet] (quiet: only big things wake it) · stop",
   "choose <n|words> (a dialogue option; skipped when none is open) · call <name> [args] (when calls are on; a several-word value in single quotes) · set heal <hp%>",
+].join("\n");
+/** Screen gestures (any profile): touch input at game pixels, recorded like any input (play.gestures: "mouse" sends mouse/wheel). */
+export const ORDER_CARD_GESTURES = [
+  "tap x,y · hold x,y [s] · drag x1,y1 -> x2,y2 [s] · drag left|right|up|down [px] [from x,y] (the finger's direction)",
+  "swipe x1,y1 -> x2,y2 · swipe left|right · pinch out|in [px] [at x,y] (out = fingers apart) · zoom in|out [at x,y] (zoom in = pinch out)",
 ].join("\n");
 export const ORDER_CARD_FPS = "fight [thing] [hold] · look <dir|thing> · reload · weapon <n|name> · go forward|back|left|right [cells]";
 
@@ -170,6 +177,11 @@ function parseOne(text, ctx) {
     throw new OrderError(`"${text}": unknown order "${first}"${sug ? ` — did you mean "${sug}"?` : ""}`, ORDER_CARD);
   }
   const words = tokenize(restText);
+  // screen gestures: tap/press/hold at a point, swipe with a point or sideways, drag / pinch / zoom / long press
+  if (verb === "gesture" || ((verb === "press" || verb === "hold") && POINT_START.test(restText.trim())) || (verb === "scroll" && /^swipe$/i.test(first) && SWIPE_GESTURE.test(restText.trim()))) {
+    const kind = verb === "gesture" ? first.replace(/-/g, " ").replace(/^long$/, "long press") : verb === "scroll" ? "swipe" : verb === "hold" ? "hold" : /^(tap|press|push)$/.test(first) ? "tap" : "tap";
+    return parseGesture(kind === "long" ? "long press" : kind, restText, text);
+  }
   // fight/movement modifiers (block, retreat 30%, kite 4, careful ...) only for orders where they mean something;
   // "set retreat 30" and "press block" keep their words. "for N s" works everywhere.
   const MODS = new Set(["goto", "go", "run", "explore", "fight", "flee", "follow", "talk", "pickup", "interact", "stomp", "waitfor", "wait"]);
@@ -310,7 +322,16 @@ function parseOne(text, ctx) {
       if (!toWord && /^(down|up|d|u|s|n|south|north|downward|upward|downwards|upwards)$/.test(w0)) {
         const down = /^(down|d|s|south|downwards?)$/.test(w0);
         o.dir = down !== swipe ? "down" : "up";   // a swipe up moves the page down
-        const n = ws.slice(1).find((x) => NUM.test(x.w));
+        // "scroll down 2 in <choice>" / "at x,y" / "over <choice>": the wheel goes there (the list under it scrolls)
+        const ii = ws.findIndex((x, j) => j > 0 && !x.q && /^(in|at|over|inside|on)$/i.test(x.w));
+        const head = ii >= 0 ? ws.slice(1, ii) : ws.slice(1);
+        if (ii >= 0) {
+          const where = ws.slice(ii + 1), pt = parsePoint(where);
+          if (pt) o.at = pt;
+          else if (where.length) { const lw2 = where[0].w.toLowerCase().replace(/[).:]$/, "").replace(/^#/, ""); if (/^\d+$/.test(lw2) && where.length === 1) o.inOption = +lw2; else o.inText = where.map((x) => x.w).join(" ").replace(/^["']|["']$/g, ""); }
+          else throw new OrderError(`"${text}": scroll ${o.dir} in what? e.g. "scroll down 2 in Rooms", "scroll down at 225,600"`, ORDER_CARD_TURN);
+        }
+        const n = head.find((x) => NUM.test(x.w));
         o.n = Math.min(50, Math.max(1, n ? Math.round(+n.w) : 1));
         break;
       }
@@ -332,6 +353,50 @@ function parseOne(text, ctx) {
     default: break;
   }
   return o;
+}
+
+// ------------------------------------------------------------------ screen gestures
+const PNUM = String.raw`(-?\d+(?:\.\d+)?)`;
+const PT = String.raw`\(?\s*${PNUM}\s*,\s*${PNUM}\s*\)?`;
+const DUR = String.raw`(?:\s+(?:in|over|for|during)?\s*(\d+(?:\.\d+)?)\s*(?:s|sec|secs|seconds?))?`;
+const POINT_START = new RegExp(String.raw`^(?:at\s+|on\s+)?${PT}(?:\s|$)`, "i");
+const SWIPE_GESTURE = new RegExp(String.raw`^(?:from\s+)?${PT}\s*(?:->|→|to)|^(left|right)\b`, "i");
+const DIRS4 = { left: [-1, 0], right: [1, 0], up: [0, -1], down: [0, 1], l: [-1, 0], r: [1, 0], u: [0, -1], d: [0, 1], west: [-1, 0], east: [1, 0], north: [0, -1], south: [0, 1] };
+const gestureHelp = (text, what) => new OrderError(`"${text}": ${what}`, ORDER_CARD_GESTURES);
+
+/**
+ * tap / hold / drag / swipe / pinch / zoom at game pixels (top-left origin, as the observation's rects and screen
+ * points). Returns {verb: "gesture", kind, at | from, to | dir, dist, pinch: "out"|"in", amount, seconds}.
+ */
+function parseGesture(kind, restText, text) {
+  const r = restText.trim().replace(/\s+/g, " "), o = { verb: "gesture", kind, text };
+  let m;
+  if (kind === "tap" || kind === "hold" || kind === "long press") {
+    m = new RegExp(String.raw`^(?:at |on )?${PT}${DUR}(?: (x\d+|\d+x|twice))?$`, "i").exec(r);
+    if (!m) throw gestureHelp(text, `${kind} where? give game pixels, e.g. "${kind === "tap" ? "tap 225,480" : "hold 225,480 1s"}"`);
+    o.at = [+m[1], +m[2]];
+    if (kind === "tap") { o.times = m[4] ? (/twice/i.test(m[4]) ? 2 : Math.min(5, +m[4].replace(/x/i, ""))) : 1; if (m[3]) { o.kind = "hold"; o.seconds = +m[3]; } }
+    else { o.kind = "hold"; o.seconds = m[3] ? +m[3] : 0.8; }
+    return o;
+  }
+  if (kind === "drag" || kind === "swipe") {
+    const dflt = kind === "swipe" ? 0.15 : 0.4;
+    m = new RegExp(String.raw`^(?:from )?${PT} ?(?:->|→|to) ?${PT}${DUR}$`, "i").exec(r);
+    if (m) { o.from = [+m[1], +m[2]]; o.to = [+m[3], +m[4]]; o.seconds = m[5] ? +m[5] : dflt; return o; }
+    m = new RegExp(String.raw`^(left|right|up|down|l|r|u|d|west|east|north|south)(?: (\d+(?:\.\d+)?) ?(px|%)?)?(?: (?:from|at) ${PT})?${DUR}$`, "i").exec(r);
+    if (m) { o.dir = DIRS4[m[1].toLowerCase()]; o.dirName = m[1].toLowerCase(); o.dist = m[2] ? { v: +m[2], pct: m[3] === "%" } : null; o.from = m[4] != null ? [+m[4], +m[5]] : null; o.seconds = m[6] ? +m[6] : dflt; return o; }
+    throw gestureHelp(text, `${kind} how? e.g. "${kind} 300,500 -> 100,500", "${kind} left 200" (the finger moves left 200 px from the middle of the screen)`);
+  }
+  if (kind === "pinch" || kind === "zoom") {
+    m = new RegExp(String.raw`^(in|out|open|close|apart|together|spread)(?: (\d+(?:\.\d+)?) ?(px|%)?)?(?: (?:at|on|around|over) ${PT})?${DUR}$`, "i").exec(r);
+    if (!m) throw gestureHelp(text, kind === "zoom" ? `zoom in or out? e.g. "zoom in", "zoom out at 225,480"` : `pinch out (fingers apart) or in (together)? e.g. "pinch out", "pinch in 150 at 225,480"`);
+    const w = m[1].toLowerCase(), apart = /^(out|open|apart|spread)$/.test(w);
+    // pinch out = fingers apart = zoom in; zoom in = pinch out
+    o.kind = "pinch"; o.pinch = kind === "zoom" ? (w === "in" ? "out" : w === "out" ? "in" : apart ? "out" : "in") : apart ? "out" : "in";
+    o.amount = m[2] ? { v: +m[2], pct: m[3] === "%" } : null; o.at = m[4] != null ? [+m[4], +m[5]] : null; o.seconds = m[6] ? +m[6] : 0.4;
+    return o;
+  }
+  throw gestureHelp(text, "unknown gesture");
 }
 
 /** Parse an order chain. Throws OrderError with a helpful message on the first bad part. */

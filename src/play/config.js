@@ -159,11 +159,34 @@ export function resolvePlayConfig(raw = {}, hello = {}) {
     pick: parsePick(raw.pick),
     scroll: parseScroll(raw.scroll),          // `scroll to <choice>` through a game call; px per `scroll down 1` (step, 200)
     turnWait: Math.max(1, +(raw.turnWait ?? 30) || 30),
+    // screen gestures (tap x,y · drag · swipe · pinch / zoom): "touch" (fingers, default) or "mouse" (clicks, mouse drags, the wheel)
+    gestures: gesturesOf(raw.gestures),
+    // turn profile: what ends a `wait` early (a tycoon: ["dialogue", "scene", "over"], so only game time ends it)
+    waitWakes: waitWakesOf(raw.waitWakes),
+    shotSettle: Math.max(0, Math.min(10, +(raw.shotSettle ?? (profile === "turn" ? 1 : 0)) || 0)),   // s: every tester shot first waits until the picture stops changing (shot --settle); turn games 1 s by default (a sheet sliding in after a tap)
+    // orders run once when the session starts, before the tester's first look (calls allowed there only): play start --setup
+    setup: raw.setup ? String(raw.setup) : null,
   };
   cfg.northSign = /^\+/.test(String(cfg.north)) ? 1 : -1;
   return cfg;
 }
 
+const WAIT_WAKES = ["turn", "choices", "dialogue", "scene", "over"];
+/** play.waitWakes: a list from WAIT_WAKES (default all of them); an unknown name is refused with the list. */
+function waitWakesOf(v) {
+  if (v == null) return new Set(WAIT_WAKES);
+  const list = Array.isArray(v) ? v.map((x) => String(x).toLowerCase()) : String(v).split(/[\s,]+/).filter(Boolean).map((x) => x.toLowerCase());
+  const bad = list.filter((x) => !WAIT_WAKES.includes(x));
+  if (bad.length) throw new Error(`play.waitWakes: unknown ${bad.map((b) => JSON.stringify(b)).join(", ")} (use any of ${WAIT_WAKES.join(", ")}; [] = only time ends a wait)`);
+  return new Set(list);
+}
+/** play.gestures: "touch" (default) | "mouse"; anything else is refused with the choices. */
+function gesturesOf(v) {
+  if (v == null || v === true) return "touch";
+  const m = String(v).toLowerCase();
+  if (!["touch", "mouse"].includes(m)) throw new Error(`play.gestures ${JSON.stringify(v)}: use "touch" (fingers: tap, drag, swipe, two-finger pinch) or "mouse" (click, mouse drag, the wheel for zoom)`);
+  return m;
+}
 /** play.shotCapture: "auto" (default) | "screen" | "canvas"; anything else is refused with the choices. */
 function shotCaptureOf(v) {
   if (v == null) return "auto";
