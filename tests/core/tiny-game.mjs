@@ -6,6 +6,7 @@
 //   TINY_PID_FILE=f  appends this process's pid to f (to count launches)
 //   TINY_QUIT_FILE=f appends this process's pid to f when it gets 'quit' (a clean stop, not a kill)
 //   TINY_HANG=1      never answers 'step' (a command stays busy until it is killed)
+//   TINY_DRIFT=N     from frame N on, state.drift is this process's pid (two processes differ there, as in a flaky game)
 import net from "node:net";
 import fs from "node:fs";
 
@@ -33,7 +34,7 @@ sock.on("data", (d) => {
     switch (m.cmd) {
       case "reset": frame = 0; boots++; if (process.env.TINY_LOGCLEAR) logs = []; reply({}); break;
       case "step": if (process.env.TINY_HANG) break; for (let i = 0; i < m.frames; i++) { frame++; if (frame === 6 && process.env.TINY_LOGCLEAR) logs.push({ frame, level: "error", message: "tiny: frame 6 broke" }); } reply({ frame, time: frame / 60 }); break;
-      case "snapshot": reply({ frame, time: frame / 60, state: { frame, name: "café", pid: process.pid, boots } }); break;
+      case "snapshot": reply({ frame, time: frame / 60, state: { frame, name: "café", pid: process.pid, boots, drift: process.env.TINY_DRIFT && frame >= +process.env.TINY_DRIFT ? process.pid : 0 } }); break;
       case "input": reply({}); break;
       case "logs": reply({ logs: logs.splice(0) }); break;
       case "quit": if (process.env.TINY_QUIT_FILE) fs.appendFileSync(process.env.TINY_QUIT_FILE, `${process.pid}\n`); reply({}); setTimeout(() => process.exit(0), 10); break;

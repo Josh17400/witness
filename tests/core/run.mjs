@@ -571,6 +571,20 @@ const tinyCfg = (dir, extraLaunch = {}) => { fs.mkdirSync(dir, { recursive: true
   ok("test --json FILE runs that file only", j2 && j2.summary.passed === 1 && j2.data.results[0].name === "three", r2.stdout + r2.stderr);
 }
 {
+  // diverge: one test in two processes, lockstepped; the first checkpoint that differs, then the exact frame
+  const proj = tinyCfg(path.join(tmp, "diverge"));
+  fs.writeFileSync(path.join(proj, "d.witness.json"), JSON.stringify([{ name: "long", steps: [{ at: "300f", expect: "state.frame == 300" }] }, { name: "other", steps: [{ at: "1f", expect: "true" }] }]));
+  let r = cli(["diverge", "d.witness.json", "--name", "long", "--ignore", "pid"], {}, proj);
+  ok("diverge: a deterministic test: identical at every checkpoint (pid ignored), exit 0", r.status === 0 && /✔ "long": the two runs were identical at all 5 checkpoints \(every 60 frames/.test(r.stdout), r.stdout + r.stderr);
+  r = cli(["diverge", "d.witness.json", "--name", "long", "--ignore", "pid", "--json"], { TINY_DRIFT: "137" }, proj);
+  let j = null; try { j = JSON.parse(r.stdout); } catch { /* shown */ }
+  ok("diverge: drift at f137: the coarse pass finds f180 (equal at f120), the refine pass the exact f137 and the path", r.status === 1 && j && j.data.coarse.frame === 180 && j.data.coarse.lastEqual === 120 && j.data.exact.frame === 137 && j.data.exact.paths[0].path === "state.drift" && j.summary.first === 137, r.stdout + r.stderr);
+  r = cli(["diverge", "d.witness.json", "--name", "long", "--ignore", "pid"], { TINY_DRIFT: "137" }, proj);
+  ok("diverge: the text names the frame and A vs B", r.status === 1 && /✖ "long": the two runs differ first at f137 \(2\.283s\) \(compared every frame\): 1 state path/.test(r.stdout) && /state\.drift: \d+ \(A\) vs \d+ \(B\)/.test(r.stdout), r.stdout + r.stderr);
+  r = cli(["diverge", "d.witness.json"], {}, proj);
+  ok("diverge: more than one test: pick one with --name", r.status !== 0 && /2 match .*pick one with --name/.test(r.stdout + r.stderr), r.stdout + r.stderr);
+}
+{
   // --save-ref is single shots only (a sheet/clip would land in the pruned shots folder); dies before any launch
   const proj = tinyCfg(path.join(tmp, "saveref"));
   for (const extra of [["--sheet"], ["--from", "0", "--to", "1"], ["--clip", "0..1"]]) {

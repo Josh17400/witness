@@ -18,6 +18,7 @@ import { heatmapCommand } from "../src/cli/heatmap.js";
 import { shotCommand } from "../src/cli/see.js";
 import { measureCommand } from "../src/cli/measure.js";
 import { effectCommand } from "../src/cli/effect.js";
+import { divergeCommand } from "../src/cli/diverge.js";
 import { listenCommand } from "../src/cli/listen.js";
 import { windowCommand } from "../src/cli/window.js";
 import { abCommand } from "../src/cli/ab.js";
@@ -32,6 +33,7 @@ const HELP = `Witness ${VERSION} — let Claude see, hear and prove any game
   witness init [--lang <id>]          detect the project, add the right adapter + witness.json + Claude skill
   witness doctor                      connect, list capabilities, check determinism/screens/audio
   witness test [files] [--name x]     run *.witness.json / *.witness.mjs test files (--repeat 2: prove determinism)
+  witness diverge <file> --name x     one test in two game processes side by side: the first frame their states differ
   witness eval --at 2 "expr" ...      state at given times; --keys (what's there), --when "cond", --diff 1,3
   witness trace --watch "a, b"        values over time: per-series table (frames, per-frame steps) + chart PNG;
                                       --compare VAR=1 / --against base.json (two runs), --xy (path), --hist
@@ -219,6 +221,15 @@ const CMD_HELP = {
   (leaving a ledge, landing, an enemy's attack): it is found in a run without the swept input, and the windows are
   given relative to the step it happened in: "+0f..+4f" after leaving the ledge = 5 frames of coyote time;
   "-4f" before landing = a 4-frame jump buffer. Needs 'reset'; at most 600 runs.`,
+  diverge: `witness diverge <test file> [--name "<test>"] [--every 60] [--ignore "fps, stats.ms"] [--finish] [--no-refine]
+  For a test that passes and fails on the same commit. It runs the one test in two game processes at once, in
+  lockstep: every --every frames (60) both take a snapshot and the states (and digests) are compared. At the first
+  checkpoint that differs it stops both, then runs both again from the last equal checkpoint, comparing every frame,
+  and reports the exact first frame and the first state paths that differ (A vs B). When one test ends (its until
+  held) while the other runs on, that is the difference. If the second run doesn't differ in that window, it says
+  so: the difference depends on timing (threads, load), not on the input. --ignore leaves out paths that are
+  supposed to differ (a pid, a timer in ms); --finish runs both tests to the end and reports how each ended.
+  Exit 1 when the runs differ.`,
   effect: `witness effect --input "space@1" [--base "right@0-3"] [--time 0.5] [--paths "player, camera"] [--shot]
   Runs the same seed twice in one process, with the input and without it (both with --base), and reports the first
   frame where the state, the picture and the audio differ: "+1f" = the next frame (immediate). Lists the state paths
@@ -689,6 +700,7 @@ const commands = {
 
   measure: measureCommand,
   effect: effectCommand,
+  diverge: divergeCommand,
   window: windowCommand,
   ab: abCommand,
 

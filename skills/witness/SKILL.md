@@ -44,6 +44,7 @@ Run it from the game project (it finds `witness.json` in the current or a parent
 
 ```bash
 witness test                                   # all witness/*.witness.json|mjs tests (--repeat 2: prove determinism)
+witness diverge a.witness.json --name "x"      # a flaky test: two processes side by side, the first frame and paths that differ
 witness eval --keys                            # every state path (vectors inline, entities grouped by type, ~ = live)
 witness eval --at 2,90f "state.player.hp" "count('Enemy')"   # ask instead of guessing (times: seconds or 90f frames)
 witness eval --when "state.gate.open" --time 6 --input "e@2"  # the exact frame a condition becomes true, and its spans

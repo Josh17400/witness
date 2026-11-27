@@ -282,6 +282,21 @@ a scripted session that CI records and replays exactly.
   build. Don't change `physics_ticks_per_second` at runtime.
 * Iterating a `Dictionary` is insertion-ordered (stable). `get_children()` order changes when
   nodes are added in a different order.
+* **Navigation** runs work off the main thread by default, and `--fixed-fps` does not pin it: map
+  synchronisation can be asynchronous (a path query sees the map from one frame earlier or later),
+  and avoidance and navmesh baking can use worker threads. A long run with many agents can then
+  drift between runs, or only under load. In witness mode, turn these off in Project Settings
+  (Advanced; the names below are from Godot 4.3+, so check them against your version):
+  `navigation/world/map_use_async_iterations` = false,
+  `navigation/avoidance/thread_model/avoidance_use_multiple_threads` = false,
+  `navigation/baking/thread_model/baking_use_multiple_threads` = false, and bake navmeshes
+  synchronously (`on_thread = false`). Avoidance (`avoidance_enabled` on a NavigationAgent)
+  depends on how agents are ordered, so turn it off if a drift remains. Also set
+  `physics/3d/run_on_separate_thread` (and 2D) = false.
+* **Finding a drift**: `witness diverge <test file> --name "<test>"` runs the test in two game
+  processes side by side and reports the first frame and the first state paths where they differ.
+  If the same window doesn't differ on the second run, the cause is timing (threads, load), not
+  the input.
 
 ## 11. Verify
 

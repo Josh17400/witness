@@ -3,6 +3,20 @@
 Each release lists what changed and **Adoption steps**: what a game that already uses Witness has to do (or may do)
 to pick it up. Steps marked *optional* unlock new features; everything else keeps working without them.
 
+## 0.7.20 (2026-11-27)
+
+From the tycoon: a long test (a finished level, 980 s of game time, hundreds of agents) passed and failed on the same
+commit, and nothing said where the two runs parted.
+
+- **`witness diverge <test file> [--name <test>] [--every 60] [--ignore …] [--finish] [--no-refine]`**: runs one test
+  in two game processes side by side, in lockstep, comparing state (and digest) every N frames. At the first
+  checkpoint that differs it stops both, runs both again from the last equal checkpoint comparing every frame, and
+  reports the exact first frame and the first differing state paths (A vs B). A test that ends while the other runs
+  on is a difference too. When the second run doesn't differ in that window, it says the cause is timing (threads,
+  load), not input. Exit 1 when the runs differ.
+- Godot guide, §10: navigation off the main thread (async map iterations, threaded avoidance and baking) and physics
+  on a separate thread are not pinned by `--fixed-fps`; the settings to turn off in witness mode.
+
 ## 0.7.19 (2026-11-27)
 
 From the tycoon's round two (a finished level on a full machine, at 0.07 to 0.38× real time; lists that scroll by
