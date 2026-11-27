@@ -181,6 +181,13 @@ export async function playCheck(opt, { loadConfig }) {
       } catch (e) { if (!opt.json) console.log(`⚠ play.choices / play.yourTurn: ${e.message}`); }
     }
     const items = checkSnapshot(state, prof);
+    // the ui's rects all sit in a much smaller frame than the hello size: the orders' frame is probably the ui's
+    const ur = Array.isArray(state.ui) ? state.ui.filter((u) => u && Array.isArray(u.rect) && u.rect.length >= 4 && !u.hidden) : [];
+    const hs = S.hello.size;
+    if (!opt.json && ur.length >= 3 && hs && !(cfg.play && cfg.play.size)) {
+      const right = Math.max(...ur.map((u) => u.rect[0] + u.rect[2])), bottom = Math.max(...ur.map((u) => u.rect[1] + u.rect[3]));
+      if (right < 0.7 * hs[0] && bottom < 0.7 * hs[1]) console.log(`⚠ the adapter says the screen is ${hs[0]}×${hs[1]}, but every state.ui rect fits in ${Math.ceil(right)}×${Math.ceil(bottom)}: if the ui (and taps) use a smaller frame, set "play": {"size": [w, h]} so gestures and off-screen checks use it (Godot canvas_items stretch: the window size)`);
+    }
     if (opt.json) { console.log(JSON.stringify({ command: "play check", profile: prof, items }, null, 1)); return; }
     console.log(`Playtest-ready check for ${S.hello.name || cfg.name} (${prof}, seed ${seed}${scene ? `, scene ${scene}` : ""}):`);
     for (const l of checkLines(items)) console.log(l);

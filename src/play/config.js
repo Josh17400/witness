@@ -161,6 +161,11 @@ export function resolvePlayConfig(raw = {}, hello = {}) {
     turnWait: Math.max(1, +(raw.turnWait ?? 30) || 30),
     // screen gestures (tap x,y · drag · swipe · pinch / zoom): "touch" (fingers, default) or "mouse" (clicks, mouse drags, the wheel)
     gestures: gesturesOf(raw.gestures),
+    // the frame orders use (gestures, click picks, off-screen checks), when the adapter's hello size is another frame
+    // (Godot canvas_items stretch: the base viewport, not the window the input lands in): [w, h]
+    size: Array.isArray(raw.size) && raw.size.length === 2 && raw.size.every((x) => +x > 0) ? raw.size.map(Number) : null,
+    // where a gesture with no point goes: an expression giving a rect [x, y, w, h] or a point (e.g. "state.open.free")
+    centre: raw.centre || raw.center || null,
     // turn profile: what ends a `wait` early (a tycoon: ["dialogue", "scene", "over"], so only game time ends it)
     waitWakes: waitWakesOf(raw.waitWakes),
     shotSettle: Math.max(0, Math.min(10, +(raw.shotSettle ?? (profile === "turn" ? 1 : 0)) || 0)),   // s: every tester shot first waits until the picture stops changing (shot --settle); turn games 1 s by default (a sheet sliding in after a tap)

@@ -112,7 +112,7 @@ export async function runDaemon(dir) {
       log(`loaded play module ${cfg.module}`);
     } catch (e) { log(`play module failed: ${e.message}`); setStatus({ state: "failed", error: `play.module: ${e.message}` }); await g.stop(); process.exit(1); }
   }
-  const size = S.hello.size || [640, 360];
+  const size = cfg.size || S.hello.size || [640, 360];   // play.size: the frame the game's input and rects use
   let frame = 0, world = null, finalizing = false, server = null, finalP = null;
   const timeline = [], orders = [], notes = [], shots = [], errors = [], pending = [], trail = [];
   let parseErrors = 0, lastLogFrame = 0, firstLook = true, lastCall = null;
@@ -154,7 +154,7 @@ export async function runDaemon(dir) {
     until = new UntilWatch({ until: opts.until, gameHours: opts.gameHours, clock: opts.clock || (spec.cfg.play && spec.cfg.play.clock) || null });
     if (until.active || until.clock) until.start(await S.snapshot());
     grid = new NavGrid({ cell: world.cell, origin: perceiver.geo.origin, northSign: cfg.northSign });
-    ap = new Autopilot(cfg, { fps, grid, perceiver, size, sizeKnown: !!S.hello.size });
+    ap = new Autopilot(cfg, { fps, grid, perceiver, size, sizeKnown: !!(cfg.size || S.hello.size) });
     tracker = new EventTracker(cfg, perceiver);
     ap.observe(world);
     tracker.update(null, world, {});

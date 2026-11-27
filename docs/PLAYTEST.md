@@ -216,7 +216,8 @@ never split otherwise (`12,5` is a cell).
 rects and screen points of the observation (`state.ui`, choices' `rect`). They go to the game as touch input (finger 0,
 and finger 1 for a pinch, one move per frame), recorded like any input so a replay plays the same fingers;
 `play.gestures: "mouse"` sends clicks, a left-button drag and the wheel instead. A point off the screen is refused,
-nothing sent. Each answers what it did (`✔ done: dragged 275,487.5 → 175,487.5 in 0.4s`); take a shot to see what the
+nothing sent. With no point, a pinch or a drag starts at the middle of `play.centre` (else of the screen: `play.size`,
+else the adapter's size). Each answers what it did (`✔ done: dragged 275,487.5 → 175,487.5 in 0.4s`); take a shot to see what the
 camera did.
 
 | order | meaning |
@@ -834,6 +835,8 @@ The key-based defaults come from `hello.keys`. If the game's hello doesn't list 
 | `pick` | `"auto"` | how a pick reaches the game: `{"call": "<fn>", "args": ["id"]}`, `"click"`, `"keys"` |
 | `turnWait` | 30 | seconds a bare `wait` may wait for your turn (turn profile) |
 | `waitWakes` | all of `["turn", "choices", "dialogue", "scene", "over"]` | turn profile: what ends a `wait` before its time. A tycoon whose choices change all the time and where it is always your turn: `["dialogue", "scene", "over"]` (a bare `wait` then waits `turnWait`); `[]`: only time. `wait 60 quiet` is the same as `["dialogue", "scene", "over"]` for one wait |
+| `size` | the adapter's hello `size` | `[w, h]`: the frame orders use (gestures, click picks, off-screen checks) when the hello size is another one. Godot with `canvas_items` stretch reports its base viewport (1080×2373), while taps and `state.ui` rects are in the window's 450×975: set `"size": [450, 975]`. `play check` warns when every `state.ui` rect fits in a much smaller frame |
+| `centre` | the middle of `size` | an expression giving a rect `[x, y, w, h]` (or `{rect}`, or a point) where a gesture with no point goes: `"state.open.free"`, the part of the screen the HUD leaves free |
 | `gestures` | `"touch"` | how screen gestures (`tap x,y`, `drag`, `swipe`, `pinch`, `zoom`) reach the game: `"touch"` (fingers) or `"mouse"` (clicks, a left-button drag, the wheel for zoom) |
 | `setup` | none | orders run before the tester's first look, calls allowed there only (the same as `play start --setup`) |
 | `shotSettle` | 0 (turn: 1) | seconds: every `play shot` / `look --shot` first waits until the picture stops changing (the same as `--settle S`) |

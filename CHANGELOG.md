@@ -3,6 +3,21 @@
 Each release lists what changed and **Adoption steps**: what a game that already uses Witness has to do (or may do)
 to pick it up. Steps marked *optional* unlock new features; everything else keeps working without them.
 
+## 0.7.18 (2026-11-27)
+
+From the tycoon's round two: `zoom in` with no point pinched at 540,1186.5, the middle of the 1080×2373 size the Godot
+adapter reports (the base viewport under `canvas_items` stretch), not of the 450×975 window the taps and `state.ui`
+rects use; the view zoomed toward the grass beside the building.
+
+- `play.size: [w, h]`: the frame orders use (gestures, click picks, off-screen checks) instead of the hello size.
+- `play.centre`: an expression for where a gesture with no point goes (a rect's middle, or a point), e.g.
+  `"state.open.free"` (the screen the HUD leaves free).
+- `play check` warns when every `state.ui` rect fits in a much smaller frame than the hello size.
+
+**Adoption steps**
+1. *Optional*, Godot games with `canvas_items` stretch: `"size": [<window w>, <window h>]` in the play config, and
+   `"centre"` if the game knows its free screen area.
+
 ## 0.7.17 (2026-11-27)
 
 From a 3D touch tycoon's first playtests (Godot 4.7, portrait 450×975, all taps; testers on the turn profile with

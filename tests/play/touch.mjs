@@ -83,6 +83,12 @@ function driver(game, play = PLAY) {
   ok("play.gestures mouse: zoom is the wheel (up = in), drag is the left button", m.sent.some((e) => e.type === "wheel" && e.dy < 0) && !m.sent.some((e) => e.type === "touch"), JSON.stringify(m.sent).slice(0, 300));
   m.do("drag left 50");
   ok("mouse drag: button down, moves, up", m.sent.some((e) => e.type === "mouse" && e.down === true) && m.sent.some((e) => e.type === "mouse" && e.down === false), "");
+  const c = driver(new ClinicGame(), { ...PLAY, centre: "({ rect: [0, 100, 450, 400 + state.level * 0] })" });
+  r = c.do("zoom in");
+  ok("play.centre: a gesture with no point goes to the middle of the rect the game gives (the free part of the screen)", / at 225,300 /.test(r.msg), r.msg);
+  r = c.do("drag right 50");
+  ok("play.centre: a drag with no 'from' is centred there too", /dragged 200,300 → 250,300/.test(r.msg), r.msg);
+  ok("play.size: [w, h] (the frame orders use when the hello size is another one)", resolvePlayConfig({ size: [450, 975] }).size.join() === "450,975" && resolvePlayConfig({ size: "x" }).size === null);
   let bad = null; try { resolvePlayConfig({ gestures: "pen" }); } catch (e) { bad = e.message; }
   ok("play.gestures: a bad value names the choices", bad && /"touch".*"mouse"/.test(bad), bad);
 }

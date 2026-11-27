@@ -1365,7 +1365,16 @@ class Gesture extends Behaviour {
   constructor(o, ap, w) {
     super(o, ap, w);
     const [W, H] = ap.size || [640, 360], fps = ap.fps, mouse = ap.cfg.gestures === "mouse";
-    const mid = [W / 2, H / 2], short = Math.min(W, H);
+    // the default point (a pinch or a drag with no "at" / "from"): play.centre (a rect or point the game gives: the
+    // free part of the screen under the HUD), else the middle of the screen
+    let mid = [W / 2, H / 2];
+    if (ap.cfg.centre) {
+      let v = null;
+      try { v = compileExpr(ap.cfg.centre)(scopeFor(w.snap || {})); } catch (e) { throw new OrderError(`"${o.text}": play.centre: ${e.message}`); }
+      const r = Array.isArray(v) ? v.map(Number) : v && typeof v === "object" ? (Array.isArray(v.rect) ? v.rect.map(Number) : [v.x, v.y, v.w ?? v.width, v.h ?? v.height].filter((x) => x != null).map(Number)) : null;
+      if (r && r.length >= 2 && r.every(Number.isFinite)) mid = r.length >= 4 ? [r[0] + r[2] / 2, r[1] + r[3] / 2] : [r[0], r[1]];
+    }
+    const short = Math.min(W, H);
     const r1p = (p) => p.map((v) => Math.round(v * 10) / 10);
     const on = (p, what) => {
       if (!(p[0] >= 0 && p[1] >= 0 && p[0] <= W && p[1] <= H)) throw new OrderError(`"${o.text}": ${what} ${p.map((v) => Math.round(v)).join(",")} is off the screen (it is ${W}×${H} game pixels, 0,0 top-left)`, ORDER_CARD_GESTURES);
