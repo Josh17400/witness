@@ -712,8 +712,9 @@ session". It warns when no session t1 is running.
 `<command>-<slot>`, e.g. `test-2`), `{slot}` (the machine-wide process slot this launch holds: two running games
 never share one), `{tmp}` (the OS temp folder), `{root}` (the project folder) and `{pid}`. A value that used one and
 is a folder path is created. `"launch": {"env": {"APPDATA": "{tmp}/mygame-{session}"}}` gives every playtest and test
-stream its own save folder (a game whose reset erases its save then never touches yours); `play start` prints
-`▸ launch.env: APPDATA=…`. A replay gets its own folder (`replay-<slot>`). Applies to command launches (not
+stream its own save folder (a game whose reset erases its save then never touches yours); `play start` and every
+command that launches a game (`test`, `eval`, `shot`, `diverge`, `doctor`, …) print `▸ launch.env: APPDATA=…` to
+stderr (check it names a temp folder before a run that resets). A replay gets its own folder (`replay-<slot>`). Applies to command launches (not
 `launch.url` pages).
 
 ### The `defense` profile (static, tower and base defense games)

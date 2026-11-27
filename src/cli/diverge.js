@@ -100,6 +100,12 @@ async function pass(sA, sB, test, o) {
 
 const ended = (r, fps) => (r.stopped ? `stopped at ${fmtT(r.frame / fps)} (f${r.frame})` : `${r.ok ? "passed" : "failed"} at ${fmtT(r.frame / fps)} (f${r.frame})${!r.ok && r.failures && r.failures[0] ? `: ${String(r.failures[0].message || "").split("\n")[0].slice(0, 140)}` : ""}`);
 const shortV = (v) => (v === undefined ? "(none)" : fmt(v, 48));
+// a path that reads the wall clock (render.process_ms, fps, a usec timer): it is meant to differ between processes
+const CLOCKY = /(^|[_\-])(ms|msec|us|usec|ns|nsec|fps|wall|clock)$|[a-z](Ms|Msec|Us|Usec|Ns|Fps)$|^(fps|ms|usec|msec|wall|clock)$/;
+const clocky = (p) => CLOCKY.test(String(p).split(/[.[\]]/).filter(Boolean).pop() || "");
+// a value that can't drift a little: a string (an enum), a flag, an entry only one run has. Two runs parting on one
+// of those, and not repeating, is what an unseeded random source does (each process draws its own seed)
+const discrete = (d) => d.kind === "added" || d.kind === "removed" || [d.a, d.b].some((v) => typeof v === "string" || typeof v === "boolean");
 const chg = (d) => (d.kind === "added" ? `${d.path} only in run B: ${shortV(d.b)}` : d.kind === "removed" ? `${d.path} only in run A: ${shortV(d.a)}` : `${d.path}: ${shortV(d.a)} (A) vs ${shortV(d.b)} (B)`);
 
 export async function divergeCommand(pos, opt) {
@@ -136,6 +142,10 @@ export async function divergeCommand(pos, opt) {
   const { fps, p1, p2 } = out;
   const lines = [], d1 = p1.meet.diff, d2 = p2 && p2.meet.diff;
   const at = (f) => `f${f} (${fmtT(f / fps)})`;
+  const firstD = d1 ? (d2 && d2.kind === "state" ? d2 : d1) : null;
+  const clocks = firstD ? firstD.diffs.filter((x) => clocky(x.path)).map((x) => x.path) : [];
+  const random = !!(firstD && firstD.diffs.some((x) => !clocky(x.path) && discrete(x)));
+  const likely = !firstD ? null : firstD.diffs.length && clocks.length === firstD.diffs.length ? "clock" : random ? "random" : p2 && !d2 ? "timing" : null;
   const describe = (d) => (d.kind === "ended" ? [`run ${d.side}'s test ended at ${at(d.frame)} while run ${d.still}'s kept going (the states were equal at ${at(d.lastEqual)})`]
     : [...d.diffs.slice(0, 10).map((x) => `  ${chg(x)}`), ...(d.diffs.length > 10 ? [`  … ${d.diffs.length - 10} more paths`] : [])]);
   if (!d1) lines.push(`✔ "${out.test}": the two runs were identical at all ${p1.meet.compared} checkpoints (every ${out.every} frames, to ${at(Math.max(p1.rA.frame, p1.rB.frame))})`);
@@ -144,13 +154,20 @@ export async function divergeCommand(pos, opt) {
     const first = exact || d1;
     lines.push(`✖ "${out.test}": the two runs differ first at ${at(first.frame)}${exact ? " (compared every frame)" : out.every > 1 ? ` (checked every ${out.every} frames: equal at ${at(d1.lastEqual)})` : ""}${first.kind === "state" ? `: ${first.diffs.length} state path${first.diffs.length === 1 ? "" : "s"}` : ""}`);
     lines.push(...describe(first));
-    if (p2 && !d2) lines.push(`  ⚠ the second run of both was the same from ${at(d1.lastEqual)} to ${at(d1.frame)}: it doesn't repeat (timing, threads, the machine's load): the first run differed between ${at(d1.lastEqual)} and ${at(d1.frame)}`);
+    if (clocks.length) {
+      const ign = [...(opt.ignore && opt.ignore !== true ? [String(opt.ignore)] : []), ...clocks.slice(0, 5)].join(", ");
+      lines.push(`  ⚠ ${clocks.length === first.diffs.length ? "" : "some of "}these look like clock readings (wall time, not game time): ${clocks.slice(0, 5).join(", ")}${clocks.length > 5 ? ", …" : ""}. If they are meant to differ, run again with --ignore "${ign}"`);
+    }
+    if (p2 && !d2) lines.push(random
+      ? `  ⚠ the second run of both was the same from ${at(d1.lastEqual)} to ${at(d1.frame)}, and the first run parted on a discrete value (a string, a flag, an entry only one run has), not a number drifting: an unseeded random source is likely (each process draws its own seed, so a re-run agrees by chance)`
+      : `  ⚠ the second run of both was the same from ${at(d1.lastEqual)} to ${at(d1.frame)}: it doesn't repeat (timing, threads, the machine's load): the first run differed between ${at(d1.lastEqual)} and ${at(d1.frame)}`);
     else if (d2 && d2.kind === "ended") lines.push(...describe(d2));
   }
   lines.push(`  run A ${ended(p1.rA, fps)} · run B ${ended(p1.rB, fps)}${d1 && !finish ? " (stopped at the first difference; --finish runs both to the end)" : ""} · ${out.wallS} s`);
-  if (d1) lines.push("  what to look at: the first paths above are where it starts; work on other threads (navigation map sync and avoidance, physics on a thread, WorkerThreadPool, threaded loading), the wall clock, an unseeded random number, or iteration over a hash set / dictionary of objects");
+  if (likely === "random") lines.push("  what to look at: the first paths above are where it starts; first, a random number generator nobody seeded (Godot: RandomNumberGenerator.new() without a .seed, randomize(); Unity: new System.Random() or UnityEngine.Random without InitState; JS: Math.random; C/C++: rand() after srand(time)), then iteration over a hash set / dictionary of objects, work on other threads, the wall clock");
+  else if (d1 && likely !== "clock") lines.push("  what to look at: the first paths above are where it starts; work on other threads (navigation map sync and avoidance, physics on a thread, WorkerThreadPool, threaded loading), the wall clock, an unseeded random number, or iteration over a hash set / dictionary of objects");
   const json = (d) => (d ? { kind: d.kind, frame: d.frame, t: +(d.frame / fps).toFixed(3), lastEqual: d.lastEqual, paths: d.diffs.slice(0, 50).map((x) => ({ path: x.path, kind: x.kind, a: x.a, b: x.b })), ...(d.kind === "ended" ? { ended: d.side } : {}) } : null);
-  const env = envelope("diverge", { ok: !d1, verdict: d1 ? `differ first at ${at((d2 && d2.kind === "state" ? d2 : d1).frame)}` : "identical", summary: { test: out.test, identical: !d1, checkpoints: p1.meet.compared, every: out.every, first: d1 ? (d2 && d2.kind === "state" ? d2 : d1).frame : null, repeated: p2 ? !!d2 : null }, data: { coarse: json(d1), exact: json(d2), runA: { ok: p1.rA.ok ?? null, frame: p1.rA.frame }, runB: { ok: p1.rB.ok ?? null, frame: p1.rB.frame } } });
+  const env = envelope("diverge", { ok: !d1, verdict: d1 ? `differ first at ${at((d2 && d2.kind === "state" ? d2 : d1).frame)}` : "identical", summary: { test: out.test, identical: !d1, checkpoints: p1.meet.compared, every: out.every, first: d1 ? (d2 && d2.kind === "state" ? d2 : d1).frame : null, repeated: p2 ? !!d2 : null, likely, clockPaths: clocks }, data: { coarse: json(d1), exact: json(d2), runA: { ok: p1.rA.ok ?? null, frame: p1.rA.frame }, runB: { ok: p1.rB.ok ?? null, frame: p1.rB.frame } } });
   emit(env, lines.join("\n"), opt);
   process.exitCode = d1 ? 1 : 0;
 }

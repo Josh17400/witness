@@ -227,8 +227,10 @@ const CMD_HELP = {
   checkpoint that differs it stops both, then runs both again from the last equal checkpoint, comparing every frame,
   and reports the exact first frame and the first state paths that differ (A vs B). When one test ends (its until
   held) while the other runs on, that is the difference. If the second run doesn't differ in that window, it says
-  so: the difference depends on timing (threads, load), not on the input. --ignore leaves out paths that are
-  supposed to differ (a pid, a timer in ms); --finish runs both tests to the end and reports how each ended.
+  so: the difference depends on timing (threads, load), not on the input; but when the first run parted on a discrete
+  value (a string, a flag, an entry only one run has), an unseeded random source is the likelier cause (each process
+  draws its own seed, so a re-run agrees by chance). A first path that reads like a clock (ends in _ms, _us, fps…)
+  gets the --ignore to use. --ignore leaves out paths that are supposed to differ (a pid, a timer in ms); --finish runs both tests to the end and reports how each ended.
   Exit 1 when the runs differ.`,
   effect: `witness effect --input "space@1" [--base "right@0-3"] [--time 0.5] [--paths "player, camera"] [--shot]
   Runs the same seed twice in one process, with the input and without it (both with --base), and reports the first

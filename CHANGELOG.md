@@ -3,6 +3,19 @@
 Each release lists what changed and **Adoption steps**: what a game that already uses Witness has to do (or may do)
 to pick it up. Steps marked *optional* unlock new features; everything else keeps working without them.
 
+## 0.7.21 (2026-11-27)
+
+From the tycoon, after `witness diverge` found its flake (an unseeded `RandomNumberGenerator` choosing a visit kind):
+
+- Every command that launches a game (`test`, `eval`, `shot`, `diverge`, `doctor`, …) prints `▸ launch.env: …` to
+  stderr, as `play start` did: what `{session}` / `{slot}` / `{tmp}` expanded to, so a save folder can be checked
+  before a run whose reset erases it.
+- `diverge`: first paths that read like a wall clock (`render.process_ms`, `…_us`, `fps`) get a ⚠ with the
+  `--ignore` to run next. When the runs part on a discrete value (a string, a flag, an entry only one has), the hint
+  leads with an unseeded random generator, and a second pass that agrees no longer says "timing" (a re-run of an
+  unseeded die agrees by chance). JSON `summary.likely`: `"clock"`, `"random"`, `"timing"` or null;
+  `summary.clockPaths`.
+
 ## 0.7.20 (2026-11-27)
 
 From the tycoon: a long test (a finished level, 980 s of game time, hundreds of agents) passed and failed on the same

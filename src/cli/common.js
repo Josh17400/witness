@@ -122,6 +122,9 @@ export async function withGame(opt, fn) {
   } catch (e) {
     die(e.message);
   }
+  // what launch.env gave the game ({session}/{slot}/{tmp} expanded): every command that launches one says so (stderr),
+  // so a builder can check a save folder points somewhere disposable before a reset erases it
+  if (g.envNote) console.error(`▸ launch.env: ${g.envNote}`);
   // die() inside fn throws a DieError up to here (process.exit would skip the stop and leak the game); one that
   // something caught and swallowed still ends the command once fn returns
   gameDepth++;

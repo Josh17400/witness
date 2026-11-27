@@ -581,8 +581,25 @@ const tinyCfg = (dir, extraLaunch = {}) => { fs.mkdirSync(dir, { recursive: true
   ok("diverge: drift at f137: the coarse pass finds f180 (equal at f120), the refine pass the exact f137 and the path", r.status === 1 && j && j.data.coarse.frame === 180 && j.data.coarse.lastEqual === 120 && j.data.exact.frame === 137 && j.data.exact.paths[0].path === "state.drift" && j.summary.first === 137, r.stdout + r.stderr);
   r = cli(["diverge", "d.witness.json", "--name", "long", "--ignore", "pid"], { TINY_DRIFT: "137" }, proj);
   ok("diverge: the text names the frame and A vs B", r.status === 1 && /✖ "long": the two runs differ first at f137 \(2\.283s\) \(compared every frame\): 1 state path/.test(r.stdout) && /state\.drift: \d+ \(A\) vs \d+ \(B\)/.test(r.stdout), r.stdout + r.stderr);
+  r = cli(["diverge", "d.witness.json", "--name", "long", "--ignore", "pid", "--json"], { TINY_CLOCK: "1" }, proj);
+  j = null; try { j = JSON.parse(r.stdout); } catch { /* shown */ }
+  ok("diverge: a wall-clock path differs at once: likely clock, the paths named", r.status === 1 && j && j.summary.likely === "clock" && j.summary.clockPaths.includes("state.render.process_ms"), r.stdout + r.stderr);
+  r = cli(["diverge", "d.witness.json", "--name", "long", "--ignore", "pid"], { TINY_CLOCK: "1" }, proj);
+  ok("diverge: the clock hint names the --ignore to use", r.status === 1 && /look like clock readings .*state.render.process_ms.*--ignore "pid, state.render.process_ms"/.test(r.stdout), r.stdout + r.stderr);
+  r = cli(["diverge", "d.witness.json", "--name", "long", "--ignore", "pid", "--json"], { TINY_KIND: "100" }, proj);
+  j = null; try { j = JSON.parse(r.stdout); } catch { /* shown */ }
+  ok("diverge: a string parting at f100: likely random (an unseeded source), exact f100", r.status === 1 && j && j.summary.likely === "random" && j.summary.first === 100, r.stdout + r.stderr);
+  r = cli(["diverge", "d.witness.json", "--name", "long", "--ignore", "pid"], { TINY_KIND: "100" }, proj);
+  ok("diverge: the random hint leads with an unseeded generator", /what to look at: .*first, a random number generator nobody seeded/.test(r.stdout), r.stdout + r.stderr);
   r = cli(["diverge", "d.witness.json"], {}, proj);
   ok("diverge: more than one test: pick one with --name", r.status !== 0 && /2 match .*pick one with --name/.test(r.stdout + r.stderr), r.stdout + r.stderr);
+}
+{
+  // every command that launches a game prints what launch.env gave it (a builder checks a save folder is a temp one)
+  const proj = tinyCfg(path.join(tmp, "lenv"), { env: { HT_SAVE: "{tmp}/ht-{session}" } });
+  fs.writeFileSync(path.join(proj, "e.witness.json"), JSON.stringify([{ name: "one", steps: [{ at: "2f", expect: "true" }] }]));
+  const r = cli(["test", "e.witness.json"], {}, proj);
+  ok("launch.env: witness test prints the ▸ launch.env line (expanded)", r.status === 0 && /▸ launch.env: .*HT_SAVE=/.test(r.stderr) && !/\{tmp\}/.test(r.stderr.split("\n").find((l) => l.includes("launch.env")) || "{tmp}"), r.stdout + r.stderr);
 }
 {
   // --save-ref is single shots only (a sheet/clip would land in the pruned shots folder); dies before any launch
