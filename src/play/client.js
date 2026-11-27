@@ -27,6 +27,8 @@ export const PLAY_HELP = `witness play — let a cheap Claude model PLAY the gam
                      --watch: live, and the game shows its window for a human to watch (WITNESS_WATCH=1)
                      --watch --turns: watched, but the game waits while the tester thinks (orders play at real speed)
                      --wall-minutes: hard stop after that many real minutes (old name: --minutes)
+                     --order-wall S: one order answers "⏩ running" after S s of wall time (play.orderWall; default 300);
+                     play next carries it on
                      --lazy-draw: steps tell the game only their last frame is seen (play.lazyDraw; the game opts in
                      with witness.drawing, adapters/js/GUIDE.md §8; witness doctor checks it is safe)
                      --until "state.hour >= 18": play until it's true (checked every step), then orders stop and the
@@ -197,7 +199,7 @@ export async function playCommand(sub, pos, opt, { loadConfig, ROOT }) {
       const opts = {
         goal: opt.goal && opt.goal !== true ? String(opt.goal) : null, persona: opt.persona && opt.persona !== true ? String(opt.persona) : null,
         seed: opt.seed !== undefined && opt.seed !== true ? +opt.seed : cfg.seed ?? 1, scene: opt.scene && opt.scene !== true ? String(opt.scene) : null, params: params ?? null,
-        wallMinutes: opt["wall-minutes"] && opt["wall-minutes"] !== true ? +opt["wall-minutes"] : opt.minutes && opt.minutes !== true ? +opt.minutes : 20, idle: opt.idle ? +opt.idle : 300, allowCalls: !!opt["allow-calls"], noMap: !!opt["no-map"], lazyDraw: !!opt["lazy-draw"], model: opt.model && opt.model !== true ? String(opt.model) : null,
+        wallMinutes: opt["wall-minutes"] && opt["wall-minutes"] !== true ? +opt["wall-minutes"] : opt.minutes && opt.minutes !== true ? +opt.minutes : 20, idle: opt.idle ? +opt.idle : 300, allowCalls: !!opt["allow-calls"], orderWall: opt["order-wall"] && opt["order-wall"] !== true ? +opt["order-wall"] : undefined, noMap: !!opt["no-map"], lazyDraw: !!opt["lazy-draw"], model: opt.model && opt.model !== true ? String(opt.model) : null,
         live: !!(opt.live || (opt.watch && !opt.turns)), watch: !!opt.watch, turns: !!opt.turns, speed: opt.speed && opt.speed !== true ? +opt.speed : undefined,
         horizon: opt.horizon && opt.horizon !== true ? +opt.horizon : undefined, pauseAfter: opt["pause-after"] && opt["pause-after"] !== true ? +opt["pause-after"] : undefined,
         until: opt.until && opt.until !== true ? String(opt.until) : null, gameHours: opt["game-hours"] !== undefined && opt["game-hours"] !== true ? +opt["game-hours"] : null,

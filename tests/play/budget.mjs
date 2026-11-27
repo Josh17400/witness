@@ -127,7 +127,7 @@ const daemonGone = async (name, dir) => { const pid = JSON.parse(fs.readFileSync
   r = wE(mock, ["play", "start", "--name", "sl"], slower);
   const tw = Date.now();
   r = wE(mock, ["play", "do", "wait 600", "-s", "sl"], slower);
-  ok("slow game: the order stops at the per-order wall limit", /s of wall time is the limit per order/.test(r.out) && !/\?× real time/.test(r.out) && Date.now() - tw < 20000, r.out);
+  ok("slow game: the order answers at the per-order wall limit, still running (NEXT carries it on)", /⏩ running: .*still running: .* s of wall time.*run NEXT/.test(r.out) && !/\?× real time/.test(r.out) && Date.now() - tw < 20000, r.out);
   // the speed is known from the second step on: on a slow runner (macOS CI) the first order may end after one step, so
   // the note comes with the first or the second order, and only once
   let notes = (r.out.match(/note: the game runs at [\d.]+× real time here \(the game itself is slow here: its sim\/draw at a busy moment, or a slow machine\): a 25 s order takes about \d+ s here/g) || []).length;
@@ -135,7 +135,7 @@ const daemonGone = async (name, dir) => { const pid = JSON.parse(fs.readFileSync
   notes += (r2.out.match(/note: the game runs at/g) || []).length;
   const r3 = wE(mock, ["play", "do", "wait 1", "-s", "sl"], slower);
   ok("slow game: the speed is noted exactly once, with what a 25 s order costs", notes === 1 && !/note: the game runs/.test(r3.out), r.out + r2.out + r3.out);
-  ok("slow game: a stopped order names the game's speed once it is known", /limit per order \(the game runs at 0\.\d+× real time here\)/.test(r2.out + r3.out), r2.out + r3.out);
+  ok("slow game: a cut-off order names the game's speed once it is known", /s of wall time \(the game runs at 0\.\d+× real time here\)/.test(r2.out + r3.out), r2.out + r3.out);
   wE(mock, ["play", "end", "-s", "sl", "--fun", "3"], slower);
   const slRep = report(dirOf(mock, "sl")), tm = slRep.pace && slRep.pace.time;
   ok("slow game: report.json pace.time says where the wall went (an adapter without step timing: game steps vs observing)", tm && tm.runningSeconds > 0 && tm.steps > 0 && tm.steps <= tm.runningSeconds && tm.game === null && tm.witness >= 0 && slRep.orders.every((o) => o.wall && o.wall.seconds >= 0 && o.wall.game === undefined) && /- time: [\d.]+s of wall while the game ran, for [\d.]+s of game time .*game steps \d+%/.test(fs.readFileSync(path.join(dirOf(mock, "sl"), "report.md"), "utf8")), JSON.stringify([tm, slRep.orders.map((o) => o.wall)]));

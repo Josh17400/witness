@@ -161,6 +161,11 @@ export function resolvePlayConfig(raw = {}, hello = {}) {
     turnWait: Math.max(1, +(raw.turnWait ?? 30) || 30),
     // screen gestures (tap x,y · drag · swipe · pinch / zoom): "touch" (fingers, default) or "mouse" (clicks, mouse drags, the wheel)
     gestures: gesturesOf(raw.gestures),
+    // how click picks and scroll reach the screen: "mouse" (a click, the wheel) or "touch" (a finger tap, a finger drag in
+    // the list); default: play.gestures when it is set, else mouse
+    pointer: raw.pointer != null ? pointerOf(raw.pointer) : raw.gestures != null ? gesturesOf(raw.gestures) : "mouse",
+    // the wall-time limit of one order in seconds (WITNESS_PLAY_DO_WALL, 300): the order answers "still running" there
+    orderWall: raw.orderWall != null ? Math.max(10, +raw.orderWall || 300) : null,
     // the frame orders use (gestures, click picks, off-screen checks), when the adapter's hello size is another frame
     // (Godot canvas_items stretch: the base viewport, not the window the input lands in): [w, h]
     size: Array.isArray(raw.size) && raw.size.length === 2 && raw.size.every((x) => +x > 0) ? raw.size.map(Number) : null,
@@ -186,6 +191,11 @@ function waitWakesOf(v) {
   return new Set(list);
 }
 /** play.gestures: "touch" (default) | "mouse"; anything else is refused with the choices. */
+function pointerOf(v) {
+  const m = String(v).toLowerCase();
+  if (!["touch", "mouse"].includes(m)) throw new Error(`play.pointer ${JSON.stringify(v)}: use "touch" (picks tap with a finger, scroll drags a finger in the list) or "mouse" (a click, the wheel)`);
+  return m;
+}
 function gesturesOf(v) {
   if (v == null || v === true) return "touch";
   const m = String(v).toLowerCase();

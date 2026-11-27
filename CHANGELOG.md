@@ -3,6 +3,26 @@
 Each release lists what changed and **Adoption steps**: what a game that already uses Witness has to do (or may do)
 to pick it up. Steps marked *optional* unlock new features; everything else keeps working without them.
 
+## 0.7.19 (2026-11-27)
+
+From the tycoon's round two (a finished level on a full machine, at 0.07 to 0.38× real time; lists that scroll by
+finger only; a game that reads touch, not mouse).
+
+- **A slow game keeps its orders.** An order cut off by the wall-time limit (5 min, `WITNESS_PLAY_DO_WALL`) now answers
+  `⏩ running: … still running: 21s of game time done of 60.5 in 300 s of wall time …; run NEXT to keep it going` and
+  keeps its place: `play next` (or the same order again) carries it on; a new order replaces it. Before, it stopped
+  (`⏱ time`) and the wait was lost. The limit is settable: `play.orderWall` / `play start --order-wall S`. The brief
+  and the playtester skill say to keep calling NEXT.
+- `play status` shows the pace: `the game runs at 0.21× real time here (13 s of game time per real minute)`.
+- **`play.pointer: "touch"`**: a click `pick` is a finger tap (down / up, like `tap x,y`), and `scroll` (down / up,
+  `in <choice>`, `scroll to` a clipped choice) is a finger drag in the list, still for 3 frames before it lifts. It
+  defaults to `play.gestures` when that is set, else `"mouse"`. A game that reads only touch events ignored the mouse
+  click; in a game whose state always changes, that pick still read "done".
+
+**Adoption steps**
+1. *Optional*, games that read touch only (or whose lists scroll by drag only): `"pointer": "touch"` in the play config.
+2. *Optional*, slow machines: `"orderWall": 600` for longer answers; testers carry cut-off orders on with `next`.
+
 ## 0.7.18 (2026-11-27)
 
 From the tycoon's round two: `zoom in` with no point pinched at 540,1186.5, the middle of the 1080×2373 size the Godot

@@ -997,7 +997,7 @@ class Pick extends Behaviour {
     this.sig0 = choiceSig(w); this.dlg0 = w.dialogue ? JSON.stringify(w.dialogue) : null; this.turn0 = w.yourTurn; this.scene0 = w.scene; this.notice0 = w.notice;
     this.phase = "send";
   }
-  get desc() { return `picked ${this.choice.n}) "${clip(this.choice.label, 50)}"`; }
+  get desc() { return `picked ${this.choice.n}) "${clip(this.choice.label, 50)}"${this.ap.cfg.pointer === "touch" && this.route() === "click" ? " (tapped)" : ""}`; }
   route() {
     const cfg = this.ap.cfg, p = cfg.pick, c = this.choice;
     if (p.mode === "call" || (p.mode === "auto" && p.call)) return "call";
@@ -1031,7 +1031,9 @@ class Pick extends Behaviour {
         // (only against a size the game declared: a guessed 640×360 would refuse clicks on a bigger window)
         const [W, H] = (ap.sizeKnown && ap.size) || [Infinity, Infinity];
         if (y < 0 || y >= H || x < 0 || x >= W) { const dy = y - H / 2; return this.fail(`${this.desc.replace(/^picked/, "can't pick")}: it is off screen (${y < 0 ? "above" : y >= H ? "below" : "beside"} the ${W}×${H} view, nothing sent): ${x >= 0 && x < W ? `scroll ${dy > 0 ? "down" : "up"} ${stepsFor(dy, ap.cfg.scroll.step)} (or "scroll to ${shortWords(c.label)}"), then pick again` : "the game has to bring it on screen"}`); }
-        want.raw.push({ at: 0, type: "mouse", x, y }, { at: 0, type: "mouse", x, y, button: 0, down: true }, { at: 2, type: "mouse", x, y, button: 0, down: false });
+        // play.pointer "touch": a finger tap (the same events as "tap x,y"), for games that read touch, not mouse
+        if (cfg.pointer === "touch") { const f = cfg.controls.tapFrames; want.raw.push({ at: 0, type: "touch", id: 0, x, y, phase: "down" }, { at: f, type: "touch", id: 0, x, y, phase: "up" }); }
+        else want.raw.push({ at: 0, type: "mouse", x, y }, { at: 0, type: "mouse", x, y, button: 0, down: true }, { at: 2, type: "mouse", x, y, button: 0, down: false });
         return this.run();
       }
       if (how === "key") { want.taps.push({ label: "pick", c: parseControl(c.key), frames: cfg.controls.tapFrames }); return this.run(); }
@@ -1140,10 +1142,26 @@ class Scroll extends Behaviour {
   got() { return this.evalValue !== undefined || this.evalFailed; }
   page() { return !this.evalFailed && this.evalValue && this.evalValue.page ? this.evalValue : null; }
   /** Wheel dy px over (x, y) (game pixels; null: at the pointer), then let the page settle a few frames. */
+  get by() { return this.ap.cfg.pointer === "touch" ? "drag" : "wheel"; }
   wheel(want, dy, at, next) {
+    if (this.ap.cfg.pointer === "touch") return this.drag(want, dy, at, next);
     const ev = { at: 0, type: "wheel", dy: Math.round(dy) };
     if (at) { ev.x = at[0]; ev.y = at[1]; }
     want.raw.push(ev); this.sent = (this.sent || 0) + Math.round(dy); this.phase = next; this.waitT = this.ap.t;
+    return this.run();
+  }
+  /**
+   * play.pointer "touch": scroll dy px with a finger instead (scrolling down drags the finger up), from "at" (else the
+   * middle of the screen), kept on the screen; still for 3 frames before it lifts, so the list doesn't fling on.
+   */
+  drag(want, dy, at, next) {
+    const [W, H] = this.ap.size || [640, 360], fps = this.ap.fps, p = at || this.mid();
+    const x = Math.round(Math.max(4, Math.min(W - 4, p[0]))), y0 = Math.round(Math.max(4, Math.min(H - 4, p[1])));
+    const y1 = Math.round(Math.max(4, Math.min(H - 4, y0 - dy))), n = Math.max(6, Math.round(0.3 * fps));
+    want.raw.push({ at: 0, type: "touch", id: 0, x, y: y0, phase: "down" });
+    for (let f = 1; f <= n; f++) want.raw.push({ at: f, type: "touch", id: 0, x, y: Math.round(y0 + (y1 - y0) * (f / n)), phase: "move" });
+    want.raw.push({ at: n + 3, type: "touch", id: 0, x, y: y1, phase: "up" });
+    this.sent = (this.sent || 0) + (y0 - y1); this.phase = next; this.waitT = this.ap.t + (n + 3) / fps;
     return this.run();
   }
   mid() { const [W, H] = this.ap.size || [640, 360]; return [Math.round(W / 2), Math.round(H / 2)]; }
@@ -1182,7 +1200,7 @@ class Scroll extends Behaviour {
         if (!this.p1asked) { this.p1asked = true; return this.eval(measureExpr({ page: true }), "after"); }
         if (!this.got()) return this.run();
         const p0 = this.p0, p1 = this.page(), what = o.dir === "top" || o.dir === "bottom" ? `scrolled to the ${o.dir}` : `scrolled ${o.dir} ${o.n || 1} (${Math.abs(this.sent)} px)`;
-        if (!p0 || !p1) return this.done(`${what}: wheel sent (this game can't say where its page is: look at the choices or a screenshot)`);
+        if (!p0 || !p1) return this.done(`${what}: ${this.by} sent (this game can't say where its page is: look at the choices or a screenshot)`);
         if (p1.y === p0.y) return this.done(`${what}: nothing moved (${p1.max ? `already at the ${this.sent > 0 ? "bottom" : "top"}, page ${p1.y} of ${p1.max} px` : "the page fits the screen; the game may scroll its own way"})`);
         return this.done(`${what}: page ${p0.y} → ${p1.y} of ${p1.max} px${p1.y >= p1.max - 1 ? " (the bottom)" : p1.y <= 0 ? " (the top)" : ""}`);
       }
@@ -1216,13 +1234,13 @@ class Scroll extends Behaviour {
             const y = r.length >= 4 ? r[1] + r[3] / 2 : r[1];
             // clipped inside a scrolling list (on the screen, but not shown): wheel over the list toward it
             if (cur && cur.hidden) {
-              if (this.tries >= 4) return this.fail(`scroll to ${this.name}: still clipped after ${this.tries} wheels (${Math.abs(this.sent)} px): try "drag" inside the list, or the game has to bring it into view`);
+              if (this.tries >= 4) return this.fail(`scroll to ${this.name}: still clipped after ${this.tries} ${this.by}s (${Math.abs(this.sent)} px): ${this.by === "wheel" ? 'try "drag" inside the list (or play.pointer "touch")' : "drag inside the list yourself"}, or the game has to bring it into view`);
               const lp = listPoint(w, cur), dy = y - lp[1];
               this.tries++; this.lastY = Math.round(y);
               return this.wheel(want, Math.sign(dy || 1) * Math.max(this.step / 2, Math.min(3 * this.step, Math.abs(dy))), lp, "settle");
             }
             if (y >= 0 && y < H) return this.done(this.tries ? `scrolled ${Math.abs(this.sent)} px ${this.sent > 0 ? "down" : "up"}: ${this.name} is on screen now (its centre at y ${Math.round(y)} of ${H})` : `${this.name} is on screen already (its centre at y ${Math.round(y)} of ${H})`);
-            if (this.tries && this.lastY === Math.round(y)) return this.fail(`scroll to ${this.name}: the wheel didn't move it (still at y ${Math.round(y)} of ${H}): this game doesn't scroll with the wheel; give it a play.scroll call`);
+            if (this.tries && this.lastY === Math.round(y)) return this.fail(`scroll to ${this.name}: the ${this.by} didn't move it (still at y ${Math.round(y)} of ${H}): this game doesn't scroll with the ${this.by}; ${this.by === "wheel" ? 'if it scrolls by touch, set play.pointer "touch"; else ' : ""}give it a play.scroll call`);
             if (this.tries < 3) { this.tries++; this.lastY = Math.round(y); return this.wheel(want, y - H / 2, null, "settle"); }
           }
           if (this.tries) return this.done(`scrolled ${Math.abs(this.sent)} px ${this.sent > 0 ? "down" : "up"} toward ${this.name} (look at the choices or a screenshot)`);

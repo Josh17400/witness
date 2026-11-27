@@ -114,7 +114,7 @@ ${cardAll.split("\n").map((l) => `  ${l}`).join("\n")}
 ${turn ? "Pick choices by their number or by words from their label, as the observation lists them." : defense ? 'Name enemies as the observation lists them (a type like Grunt, an exact one like Grunt#5), or just "enemies".' : 'Name things exactly as the observation lists them (a type like Wolf, an exact one like Wolf#5, a name, or "nearest enemy", "item").'}${controls ? `\nThe game's controls (for press/hold): ${controls}.` : ""}
 
 PLAY WELL:
-- Read each observation fully: the result line (${live ? "✔ done / ✖ failed / ⚠ something important / ⏩ still running" : "✔ done / ✖ failed / ⚠ interrupted / ⏱ time"}) tells you what happened and why.
+- Read each observation fully: the result line (${live ? "✔ done / ✖ failed / ⚠ something important / ⏩ still running" : "✔ done / ✖ failed / ⚠ interrupted / ⏱ time / ⏩ running"}) tells you what happened and why.${live ? "" : " ⏩ running means the machine is slow and the order is not finished: run NEXT to carry it on (as often as it takes)."}
 - Follow the game's own goal and hints ("goal:" and "game says:" lines)${profile === "topdown" ? " and talk to characters" : ""}.
 ${tips}${gestures ? `\n- Touch the screen directly when the choices don't cover it: "tap x,y" (game pixels, as the rects and screen points in the observation), "drag x1,y1 -> x2,y2" or "drag left 150" to pan, "zoom in" / "zoom out" (a two-finger pinch) to see more or less. Take a screenshot after a camera move to see what changed.` : ""}
 - If an order fails, read the message and try something different (another route, explore, another target). Don't repeat the same failing order more than twice.

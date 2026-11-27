@@ -137,6 +137,36 @@ function driver(game, play = PLAY) {
   ok("turn games settle shots by 1 s by default; others don't", resolvePlayConfig({ profile: "turn" }).shotSettle === 1 && resolvePlayConfig({}).shotSettle === 0 && resolvePlayConfig({ profile: "turn", shotSettle: 0 }).shotSettle === 0);
 }
 
+// ---- round 3: play.pointer "touch" (picks tap with a finger, scroll drags a finger in the list)
+{
+  ok("play.pointer: defaults to play.gestures when set, else mouse; a bad value names the choices", resolvePlayConfig({}).pointer === "mouse" && resolvePlayConfig({ gestures: "touch" }).pointer === "touch" && resolvePlayConfig({ gestures: "touch", pointer: "mouse" }).pointer === "mouse" && (() => { try { resolvePlayConfig({ pointer: "pen" }); return false; } catch (e) { return /"touch".*"mouse"/.test(e.message); } })());
+  let g = new ClinicGame({ touchOnly: true }), d = driver(g, { ...PLAY, pointer: "touch" });
+  let r = d.do("pick build");
+  ok("pointer touch: a click pick is a finger tap at the rect's centre (a touch-only game opens the sheet)", r.status === "done" && g.sheetOpen && d.sent.some((e) => e.type === "touch" && e.phase === "down" && e.x === 120 && e.y === 930) && !d.sent.some((e) => e.type === "mouse" && e.down) && /\(tapped\)/.test(r.msg), `${r.msg} ${JSON.stringify(d.sent).slice(0, 300)}`);
+  g = new ClinicGame({ touchOnly: true }); d = driver(g, PLAY);
+  d.do("pick build");
+  ok("pointer mouse (the default): a touch-only game ignores the click (what the tycoon's testers hit)", !g.sheetOpen && d.sent.some((e) => e.type === "mouse" && e.down), "");
+  // a list that scrolls by finger drag only (no wheel): a row is clipped until the list moved up 100 px
+  const list = () => {
+    const g = { frame: 0, off: 0, drags: [], down: null, input(evs) { for (const e of evs) if (e.type === "touch") { if (e.phase === "down") this.down = e; if (e.phase === "up" && this.down) { this.drags.push([this.down.x, this.down.y, e.x, e.y]); this.off += this.down.y - e.y; this.down = null; } } }, step() { this.frame++; } };
+    g.snapshot = () => ({ frame: g.frame, time: g.frame / 60, state: { choices: [
+      { label: "Rooms [tab_rooms]", id: "tab_rooms", rect: [20, 600, 300, 50] },
+      { label: "Parking deck [item_parking_deck]", id: "item_parking_deck", rect: [20, 760 - g.off, 300, 50], clipped: g.off < 100 },
+    ] } });
+    return g;
+  };
+  const play = { profile: "turn", pick: "click", yourTurn: "true", pointer: "touch" };
+  g = list(); d = driver(g, play);
+  r = d.do("scroll down 1 in Rooms");
+  ok("pointer touch: scroll down 1 in <choice> drags a finger up from that choice's centre by the step", g.drags.length === 1 && g.drags[0].join() === "170,625,170,425" && !d.sent.some((e) => e.type === "wheel"), `${r.msg} ${JSON.stringify(g.drags)}`);
+  g = list(); d = driver(g, play);
+  r = d.do("scroll to parking");
+  ok("pointer touch: scroll to a clipped choice drags inside its list until it shows", r.status === "done" && g.drags.length >= 1 && g.drags[0][0] === 170 && g.drags[0][1] === 625 && g.off >= 100 && /on screen/.test(r.msg), `${r.msg} ${JSON.stringify(g.drags)}`);
+  r = d.do("pick parking");
+  ok("…then the pick taps it there (a finger, at its new centre)", d.sent.some((e) => e.type === "touch" && e.phase === "down" && e.x === 170 && e.y === 785 - g.off), `${r.msg}`);
+  ok("play.orderWall: seconds, at least 10", resolvePlayConfig({ orderWall: 900 }).orderWall === 900 && resolvePlayConfig({ orderWall: 1 }).orderWall === 10 && resolvePlayConfig({}).orderWall === null);
+}
+
 // ---- launch.env placeholders, play slots
 {
   const e = expandEnv({ SAVE: "{tmp}/witness-touch-unit-{session}", PLAIN: "x", SLOT: "{slot}", PATHY: "{root}/a;{root}/b" }, { root: os.tmpdir(), slot: { files: [path.join("b", "slot-4.json")] }, session: "t1" });
@@ -213,6 +243,18 @@ function driver(game, play = PLAY) {
     r = witness(["eval", "--at", "0.1", "state.ui", "--width", "30"], { cwd: tmp, env });
     const r2 = witness(["eval", "--at", "0.1", "state.ui", "--full"], { cwd: tmp, env });
     ok("e2e: eval --width 30 cuts at 30, --full prints the value whole", r.code === 0 && /state\.ui {2}= {2}.{29}…/.test(r.out) && r2.code === 0 && /"Close","tap":true,"disabled":true\}\]/.test(r2.out), r.out + r2.out);
+    // a game far under real time: an order the wall-time limit cuts off keeps going on NEXT (nothing lost)
+    const slowEnv = { ...env, WITNESS_PLAY_DO_WALL: "1" };
+    fs.writeFileSync(path.join(tmp, "witness.slow.json"), JSON.stringify({ name: "Clinic", launch: { ...launch, env: { HT_SLOW_MS: "40" } }, play: PLAY }));
+    r = witness(["play", "start", "--name", "g2", "--config", path.join(tmp, "witness.slow.json")], { cwd: tmp, env: slowEnv });
+    r = witness(["play", "do", "wait 2 quiet", "-s", "g2"], { cwd: tmp, env: slowEnv });
+    ok("e2e slow: the wall-time limit answers 'still running … run NEXT', the order kept", r.code === 0 && /⏩ running: .*still running: [\d.]+s of game time done of 2\.5 in \d+ s of wall time.*run NEXT/.test(r.out), r.out.slice(0, 1500));
+    let n = 0;
+    while (n < 20 && /⏩ running/.test(r.out)) { r = witness(["play", "next", "-s", "g2"], { cwd: tmp, env: slowEnv }); n++; }
+    ok("e2e slow: NEXT carries the same wait on until it finishes (the full 2 s of game time)", r.code === 0 && n >= 1 && /✔ done: wait 2 quiet — waited 2s/.test(r.out), `${n} ${r.out.slice(0, 1500)}`);
+    r = witness(["play", "status", "-s", "g2"], { cwd: tmp, env: slowEnv });
+    ok("e2e slow: status says the pace", /the game runs at [\d.]+× real time here \(\d+ s of game time per real minute\)/.test(r.out), r.out);
+    witness(["play", "end", "-s", "g2", "--feedback", "slow"], { cwd: tmp, env: slowEnv });
   } finally {
     witness(["play", "stop", "--all"], { cwd: tmp, env });
     fs.rmSync(tmp, { recursive: true, force: true });

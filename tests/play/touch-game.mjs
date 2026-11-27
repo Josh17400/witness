@@ -9,7 +9,8 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 
 export class ClinicGame {
-  constructor() { this.reset(); }
+  // touchOnly (HT_TOUCH_ONLY=1): mouse clicks do nothing, as in a game that reads only touch events
+  constructor(opt = {}) { this.touchOnly = !!opt.touchOnly; this.reset(); }
   reset() {
     this.frame = 0; this.level = 1; this.money = 100; this.zoom = 1; this.pan = [0, 0]; this.sheet = 0; this.sheetOpen = false;
     this.fingers = new Map(); this.queue = []; this.taps = 0; this.live = false; this.downAt = null; this.moved = 0; this.mouseDown = null;
@@ -30,6 +31,7 @@ export class ClinicGame {
   }
   apply(e) {
     if (e.type === "mouse") {
+      if (this.touchOnly) return;
       if (e.down === true) this.mouseDown = [e.x, e.y];
       else if (e.down === false && this.mouseDown) { if (Math.hypot(e.x - this.mouseDown[0], e.y - this.mouseDown[1]) < 10) this.tapAt(e.x, e.y); this.mouseDown = null; }
       return;
@@ -70,7 +72,9 @@ export class ClinicGame {
 
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   const [host, port] = String(process.env.WITNESS_ADDR || "127.0.0.1:7357").split(":");
-  const g = new ClinicGame();
+  const g = new ClinicGame({ touchOnly: process.env.HT_TOUCH_ONLY === "1" });
+  // HT_SLOW_MS: each frame takes that long (a game far under real time, as on a loaded machine)
+  const slow = +process.env.HT_SLOW_MS || 0, nap = new Int32Array(new SharedArrayBuffer(4));
   const sock = net.connect(+port, host);
   const send = (o) => sock.write(JSON.stringify(o) + "\n");
   sock.on("connect", () => send({ hello: { protocol: 1, name: "Clinic", engine: "node", language: "javascript", fps: 60, size: [450, 975], touch: true, capabilities: ["reset", "step", "snapshot", "input", "call", "screenshot"] } }));
@@ -84,7 +88,7 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
       try {
         switch (m.cmd) {
           case "reset": g.reset(); reply({}); break;
-          case "step": for (let i = 0; i < m.frames; i++) g.step(); reply({ frame: g.frame, time: g.frame / 60 }); break;
+          case "step": for (let i = 0; i < m.frames; i++) { g.step(); if (slow) Atomics.wait(nap, 0, 0, slow); } reply({ frame: g.frame, time: g.frame / 60 }); break;
           case "snapshot": reply(g.snapshot()); break;
           case "input": g.input(m.events || []); reply({}); break;
           case "call": reply({ result: g.call(m.name, m.args || []) }); break;

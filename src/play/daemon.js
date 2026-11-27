@@ -51,10 +51,13 @@ export async function runDaemon(dir) {
   const hangMs = Math.max(1, +process.env.WITNESS_PLAY_HANG || 60) * 1000;
   // one `do` (or a live wait) answers within this much wall time whatever its game-time cap: a slow game (software
   // rendering at 0.1× real time) would otherwise keep the tester waiting for many minutes per order (WITNESS_PLAY_DO_WALL s)
-  const doWallMs = Math.max(1, +process.env.WITNESS_PLAY_DO_WALL || 300) * 1000;
+  // (play.orderWall / play start --order-wall override it; an order cut off there keeps going on the next `next`)
+  let doWallMs = Math.max(1, +process.env.WITNESS_PLAY_DO_WALL || 300) * 1000;
   let slowSaid = false;
   /** Once per session, in a reply: the game runs well under real time here, so orders take longer than they say. */
   const slowLine = () => { if (slowSaid || !S.slowNote) return ""; slowSaid = true; log(`note: ${S.slowNote}`); return `\n  note: ${S.slowNote.replace(/: long runs.*$/, "")}: a 25 s order takes about ${Math.round(25 / S.speed)} s here; give shorter orders`; };
+  // an order the wall-time limit cut off while it still ran (turn-based sessions): `next` (or the same order again) carries on
+  let carry = null;
   let stopWhy = null, doRunning = null, hung = null;   // why the session is ending (told to a running order); the running `do`
   log(`daemon ${process.pid} starting session ${spec.name} in ${spec.root}`);
   // host sleep (a closed laptop): a 2 s timer that wakes up far too late, or a wall clock that jumped past the monotonic
@@ -100,6 +103,7 @@ export async function runDaemon(dir) {
   let cfg;
   try { cfg = resolvePlayConfig(rawPlay, S.hello); }
   catch (e) { log(`bad play config: ${e.message}`); setStatus({ state: "failed", error: e.message }); await g.stop(); process.exit(1); }
+  if (opts.orderWall || cfg.orderWall) doWallMs = Math.max(10, +(opts.orderWall || cfg.orderWall) || 300) * 1000;
 
   const shotsDir = path.join(dir, "shots");
   const perceiver = new Perceiver(cfg, { fps });
@@ -386,22 +390,27 @@ export async function runDaemon(dir) {
     return { status: "error", outcome: "crashed", msg: `the game exited${code != null ? ` (code ${code})` : ""} ${at}${tail()}` };
   }
 
-  async function runDo(text, forS) {
+  /** One order (chain) until done / failed / a wake / its cap; resume: the order the wall-time limit cut off, carried on. */
+  async function runDo(text, forS, resume = null) {
     let list;
-    try { list = parseOrders(text, { named: cfg.named, combos: cfg.combos }); }
-    catch (e) { if (!(e instanceof OrderError)) throw e; parseErrors++; return { code: 2, text: `✖ ${e.message}${e.hint ? `\n  ${e.hint.split("\n").join("\n  ")}` : ""}` }; }
+    if (resume) { list = resume.list; text = resume.text; }
+    else {
+      try { list = parseOrders(text, { named: cfg.named, combos: cfg.combos }); }
+      catch (e) { if (!(e instanceof OrderError)) throw e; parseErrors++; return { code: 2, text: `✖ ${e.message}${e.hint ? `\n  ${e.hint.split("\n").join("\n  ")}` : ""}` }; }
+    }
+    carry = null;
     if (until && until.hit) return { code: 0, result: untilResult(true) };
     thaw();
     turnPace.wall = Date.now(); turnPace.frame = frame;
-    const t0 = world.t, wallT0 = Date.now(), split0 = S.stepSplit();
+    const t0 = resume ? resume.t0 : world.t, wallT0 = Date.now(), split0 = S.stepSplit();
     // turn profile: a wait runs as long as it says (a bare wait up to play.turnWait), since it ends early on your turn
     // (a defense game's timed wait, and any "wait N quiet", runs its N seconds too: nothing small cuts it short)
     const turnWait = (o) => (cfg.profile === "turn" && o.verb === "wait" ? (o.untimed ? cfg.turnWait : o.seconds) : o.verb === "wait" && !o.untimed && (cfg.profile === "defense" || o.quiet) ? o.seconds : null);
-    const cap = forS != null ? +forS : list.every((o) => OPEN_ENDED.has(o.verb) || o.forS) ? Math.max(...list.map((o) => turnWait(o) ?? (o.forS || 6))) + 0.5 : Math.max(25, ...list.map((o) => Math.max(turnWait(o) ?? 0, o.forS || 0) + 1));
-    const scene0 = world.sceneKey, dlg0 = world.dialogue ? JSON.stringify(world.dialogue) : null;
-    ap.setOrders(list);
-    const rec = { t: +t0.toFixed(2), text, status: null, msg: null, seconds: null };
-    orders.push(rec);
+    const cap = resume ? (forS != null ? world.t - resume.t0 + +forS : resume.cap) : forS != null ? +forS : list.every((o) => OPEN_ENDED.has(o.verb) || o.forS) ? Math.max(...list.map((o) => turnWait(o) ?? (o.forS || 6))) + 0.5 : Math.max(25, ...list.map((o) => Math.max(turnWait(o) ?? 0, o.forS || 0) + 1));
+    const scene0 = resume ? resume.scene0 : world.sceneKey, dlg0 = resume ? resume.dlg0 : world.dialogue ? JSON.stringify(world.dialogue) : null;
+    if (!resume) ap.setOrders(list);
+    const rec = resume ? resume.rec : { t: +t0.toFixed(2), text, status: null, msg: null, seconds: null };
+    if (!resume) orders.push(rec);
     let result = null;
     try {
     for (let guard = 0; guard < 200000; guard++) {
@@ -435,6 +444,12 @@ export async function runDaemon(dir) {
       const wake = wakeFor(evs, b);
       if (wake) { result = evs.some((e) => e.kind === "goal") ? { status: "goal", msg: "the game reports a win" } : { status: "interrupted", msg: wake }; break; }
       if (world.t - t0 >= cap - 1e-9) { result = { status: "time", msg: `stopped after ${r1(world.t - t0)}s of game time${ap.cur ? ` (${clip(ap.cur.label, 40)} still running; give a new order or the same one again)` : ""}` }; break; }
+      // the wall-time limit with the order still going: answer now, keep the order; `next` carries on from here
+      if (Date.now() - wallT0 >= doWallMs && ap.cur && !S.closed) {
+        carry = { list, text, t0, cap, rec, scene0, dlg0 };
+        result = { status: "running", msg: `${clip(ap.cur.label, 40)} is still running: ${r1(world.t - t0)}s of game time done${cap < 1e6 ? ` of ${r1(cap)}` : ""} in ${Math.round((Date.now() - wallT0) / 1000)} s of wall time${S.speed != null ? ` (the game runs at ${S.speed.toFixed(2)}× real time here)` : ""}; run NEXT to keep it going (the game waits meanwhile), or give a new order` };
+        break;
+      }
       if (Date.now() - wallT0 >= doWallMs) { result = { status: "time", msg: `stopped after ${r1(world.t - t0)}s of game time: ${Math.round((Date.now() - wallT0) / 1000)} s of wall time is the limit per order${S.speed != null ? ` (the game runs at ${S.speed.toFixed(2)}× real time here)` : ""}${ap.cur ? ` (${clip(ap.cur.label, 40)} still running; give a new order or the same one again)` : ""}` }; break; }
     }
     } catch (e) {
@@ -744,6 +759,7 @@ export async function runDaemon(dir) {
       case "look": {
         let shot = null, res = null;
         if (a.wait && live.on) res = (await liveDo(null, a.for, true)).result;   // keep the plan; answer at the next event or the horizon
+        else if (a.wait && carry) { doRunning = runDo(null, a.for, carry); try { res = (await doRunning).result; } finally { doRunning = null; } }   // carry on the order the wall-time limit cut off
         if (a.shot) { await settleAnims(); if (settleOf(a)) await settlePicture(settleOf(a)); shot = await shoot("look", a.scale ? +a.scale : 0); }
         await hear();
         const o = look(res, a.json, !!a.full);
@@ -752,7 +768,10 @@ export async function runDaemon(dir) {
       case "do": {
         let r;
         if (live.on) r = await liveDo(String(a.orders || ""), a.for);
-        else { doRunning = runDo(String(a.orders || ""), a.for); try { r = await doRunning; } finally { doRunning = null; } }
+        else {
+          const norm = (x) => String(x || "").trim().toLowerCase().replace(/\s+/g, " ");
+          const again = carry && norm(a.orders) === norm(carry.text);   // the cut-off order again: carry on with it
+          doRunning = runDo(String(a.orders || ""), a.for, again ? carry : null); try { r = await doRunning; } finally { doRunning = null; } }
         if (r.code === 2) return { ok: false, code: 2, text: r.text };
         await hear();
         const o = look(r.result, a.json);
@@ -775,7 +794,7 @@ export async function runDaemon(dir) {
         writeProgress();
         return { ok: true, text: `noted (${kind}) at ${r1(world.t)}s${n.shot ? ` · shot ${n.shot}` : ""}` };
       }
-      case "status": return { ok: true, text: `session ${spec.name}: ${r1(world.t)}s game time, frame ${frame}, ${orders.length} orders, ${notes.length} notes${world.dead ? ", player dead" : ""}${world.won ? ", goal reached" : ""}`, data: { t: world.t, frame, orders: orders.length } };
+      case "status": return { ok: true, text: `session ${spec.name}: ${r1(world.t)}s game time, frame ${frame}, ${orders.length} orders, ${notes.length} notes${S.speed != null ? `, the game runs at ${S.speed.toFixed(2)}× real time here (${Math.round(60 * S.speed)} s of game time per real minute)` : ""}${carry ? `, "${clip(carry.text, 40)}" cut off (NEXT carries on)` : ""}${world.dead ? ", player dead" : ""}${world.won ? ", goal reached" : ""}`, data: { t: world.t, frame, orders: orders.length } };
       case "end": {
         const fb = { fun: a.fun != null ? +a.fun : null, difficulty: a.difficulty != null ? +a.difficulty : null, text: a.feedback ? String(a.feedback).slice(0, 4000) : null };
         const r = await finalize(a.reason || "ended by the tester", a.outcome || null, fb);

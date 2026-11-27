@@ -101,7 +101,8 @@ events: 0.6 dialogue — … · 0.6 potions 0→1
 * The header: game time, hp, stats, your cell and facing.
 * The **result line** tells you how your order ended and why: `✔ done`, `✖ failed` (read the reason and any
   `hint:`), `⚠ interrupted` (something happened that needs your decision: an enemy came close, you got hurt, a
-  dialogue opened), `⏱ time` (the order was still running), `★ GOAL REACHED`, `★ UNTIL REACHED` (the playtest's time is up: run
+  dialogue opened), `⏱ time` (the order was still running), `⏩ running` (a slow machine: the order is not finished and kept its
+  place; run `next` to carry it on, as many times as it takes), `★ GOAL REACHED`, `★ UNTIL REACHED` (the playtest's time is up: run
   `end`). A `⏲` line under the header shows the game clock and how much is left when you play until a game time.
 * `near`: distance in map cells and compass direction (north = up), then details: `hp 3/3`, `WINDUP 0.2s` (about to
   strike), `chasing you`, `item`, `npc`, `locked`.
