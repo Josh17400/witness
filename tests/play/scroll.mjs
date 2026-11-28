@@ -187,7 +187,7 @@ function driver(g, play, evalFn = null, size = [400, 300]) {
   const g2 = new ListGame(); g2.choices = g.choices; const c2 = [];
   g2.input = (evs) => { for (const e of evs) if (e.type === "mouse" && e.down) c2.push(1); };
   r = driver(g2, { pick: "click" }).do("pick deal", 120);
-  ok("with a declared 400×300 size the same click is refused as off screen, nothing sent", r.status === "fail" && /off screen \(below the 400×300 view, nothing sent\)/.test(r.msg) && !c2.length, r.msg);
+  ok("with a declared 400×300 size the same click is refused as off screen, nothing sent", r.status === "fail" && /off screen \(below the 400×300 view, nothing sent; its centre at \d+,\d+\)/.test(r.msg) && !c2.length, r.msg);
 }
 
 console.log(`${pass} passed, ${fail} failed`);

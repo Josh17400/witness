@@ -11,7 +11,7 @@ import { parseOrders } from "../../src/play/orders.js";
 import { NavGrid } from "../../src/play/grid.js";
 import { resolvePlayConfig } from "../../src/play/config.js";
 import { Perceiver } from "../../src/play/perceive.js";
-import { Autopilot } from "../../src/play/autopilot.js";
+import { Autopilot, matchChoice } from "../../src/play/autopilot.js";
 import { makeBrief } from "../../src/play/brief.js";
 import { checkSnapshot, looksTurnBased, uiTaps, UI_CHOICES } from "../../src/play/check.js";
 import { expandEnv } from "../../src/core/launch.js";
@@ -190,6 +190,30 @@ class SheetGame extends ClinicGame {
   let g = new SheetGame(), d = driver(g, TP);
   let r = d.do("pick item_shelving");
   ok("pick item_shelving (not on the sheet): fails, nothing tapped, the closest named", r.status !== "done" && !g.bought.length && !d.sent.some((e) => e.type === "touch") && (r.msg || "").includes('no choice matches "item_shelving" (nothing was sent); closest: '), JSON.stringify(r) + g.bought);
+  {
+    // a one- or two-letter order matches a whole word of a label (or an id) only, never part of one ("b" in btn_status)
+    const ch = (labels) => labels.map((l, i) => ({ n: i + 1, label: l, id: (l.match(/\[(.*)\]$/) || [, l])[1], legal: true }));
+    const m = (labels, q) => { try { return matchChoice(ch(labels), { optionText: q }).label; } catch (e) { return "ERR " + e.message; } };
+    ok("pick B: the floor button labelled B, not btn_status", m(["btn_status", "btn_stars", "B [floor_b]", "G [floor_g]"], "B") === "B [floor_b]");
+    ok("pick B with no B listed: fails, never btn_status", /^ERR no choice matches "B" \(nothing was sent\)/.test(m(["btn_status", "btn_stars", "G [floor_g]"], "B")), m(["btn_status", "btn_stars", "G [floor_g]"], "B"));
+    ok("pick st: not part of btn_status; pick stat: still a substring (3+ letters)", /^ERR/.test(m(["btn_status"], "st")) && m(["btn_status"], "stat") === "btn_status");
+  }
+  {
+    // a sheet sliding up from below the screen (600 px in 0.5 s): a pick right after it opened follows the row and taps
+    // it once it holds still; a row that stays off screen still fails (after a quarter of a second, not 1 s)
+    class SlideGame extends SheetGame {
+      constructor() { super(); this.off = 0; this.slide = 600; }
+      ui() { return super.ui().map((u) => ({ ...u, rect: [u.rect[0], u.rect[1] + this.slide, u.rect[2], u.rect[3]] })); }
+      step() { super.step(); this.slide = Math.max(0, this.slide - 20); }
+      tapAt(x, y) { const b = this.ui().find((u) => u.tap && !u.clipped && x >= u.rect[0] && y >= u.rect[1] && x <= u.rect[0] + u.rect[2] && y <= u.rect[1] + u.rect[3]); this.taps++; if (b) this.bought.push(b.id); }
+    }
+    const sg = new SlideGame(), sd = driver(sg, TP);
+    const rs = sd.do("pick Lamp");
+    ok("pick a row of a sheet still sliding up from below the screen: waits, taps it where it stops", rs.status === "done" && sg.bought.includes("item_lamp") && sg.slide === 0, JSON.stringify(rs) + " bought=" + sg.bought + " slide=" + sg.slide);
+    const og = new SheetGame(); og.off = 0; og.ui = function () { return SheetGame.prototype.ui.call(this).map((u) => ({ ...u, rect: [u.rect[0], u.rect[1] + 700, u.rect[2], u.rect[3]] })); };
+    const od = driver(og, TP), f0 = og.frame, ro = od.do("pick Lamp");
+    ok("a row that stays below the screen: fails, nothing sent, within ~0.3 s, says where its centre is", ro.status === "fail" && /off screen \(below the 450×975 view, nothing sent; its centre at 225,1312\)/.test(ro.msg) && !og.bought.length && og.frame - f0 <= 20, JSON.stringify(ro) + " frames=" + (og.frame - f0));
+  }
   r = d.do("pick Supply Room");
   ok("pick Supply Room (no such choice; 'Room' alone matches nothing): fails, nothing tapped", r.status !== "done" && !g.bought.length, JSON.stringify(r));
   r = d.do("pick Plant");

@@ -674,7 +674,11 @@ no movement: the observation is the game's own fields and the choices it offers,
   words, which beat a substring: `pick Rooms` takes `Rooms [build_tab_rooms]` over `room: Restrooms`. Otherwise every
   word of the order has to be in the label (a word of 3+ letters may be part of one): `pick Supply Room` never takes
   `map: Exam Room 2`, and `pick item_shelving` never takes `item_bed`. A pick that matches nothing sends nothing and
-  names the closest choices.
+  names the closest choices. A one- or two-letter order (`pick B`) matches only a whole word of a label, or an id
+  exactly, never part of one (`btn_status`).
+* **Moving choices**: a click / tap pick whose choice is moving (a sheet sliding up from below the screen right after
+  it opened) follows it, the same choice by id, and taps once it holds still on the screen (at most 1 s). One that is
+  off screen and not moving fails after a quarter of a second, with where its centre is.
 * **Clipped choices**: a choice with `clipped: true`, `visible: false` or `hidden: true` (drawn inside a scrolling list,
   outside what shows) is listed as `(clipped: scroll to it first)`; a click `pick` refuses it (nothing sent), and
   `scroll to` wheels (or, with `play.pointer "touch"`, drags) over its list until it isn't clipped, from the nearest

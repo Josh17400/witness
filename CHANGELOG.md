@@ -3,6 +3,17 @@
 Each release lists what changed and **Adoption steps**: what a game that already uses Witness has to do (or may do)
 to pick it up. Steps marked *optional* unlock new features; everything else keeps working without them.
 
+## 0.7.23 (2026-11-28)
+
+From the tycoon's breaker session:
+
+- **`pick B` took `btn_status`**: an order of one or two letters matched any label containing them. Substrings need 3+
+  letters now; a short order matches a whole word of a label (`B [floor_b]`) or an id exactly, else nothing is sent.
+- **A pick right after a sheet opened said "off screen (below the view)"**: the sheet was still sliding up (the game's
+  rects were right; the picks came within a tenth of a second of the tap that opened it). A click / tap pick now
+  follows a choice that is moving and taps it once it holds still on the screen (at most 1 s); one off screen that
+  doesn't move fails after 0.25 s, and the message gives its centre (`its centre at 375,1290`).
+
 ## 0.7.22 (2026-11-28)
 
 From the tycoon's evening playtest (touch, a room's sheet):

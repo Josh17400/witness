@@ -984,7 +984,7 @@ export function matchChoice(choices, o) {
     const base = l.replace(/\s*\[[^\]]*\]\s*$/, ""), nb = norm(base);
     // exact (label, its base, or the id) > the words as whole words ("Rooms" in "Rooms [tab]", not in "Restrooms") > a substring
     let s = l === q || nl === nq || base === q || nb === nq ? 1000 : String(c.id).toLowerCase() === q ? 900
-      : nq && (` ${nb} `.includes(` ${nq} `)) ? 700 - Math.min(99, nb.length) / 100 : nq && (` ${nl} `.includes(` ${nq} `)) ? 600 : l.includes(q) ? 500 : 0;
+      : nq && (` ${nb} `.includes(` ${nq} `)) ? 700 - Math.min(99, nb.length) / 100 : nq && (` ${nl} `.includes(` ${nq} `)) ? 600 : q.length >= 3 && l.includes(q) ? 500 : 0;   // ("b" is in btn_status: a substring needs 3+ letters)
     if (!s) {
       // every word of the order in the label (whole, or a part of a word for 3+ letters: "junior" in "Junior Doctor")
       const whole = words.filter((x) => lw.has(x)).length, part = words.filter((x) => !lw.has(x) && x.length > 2 && nl.includes(x)).length;
@@ -1015,6 +1015,26 @@ class Pick extends Behaviour {
     this.phase = "send";
   }
   get desc() { return `picked ${this.choice.n}) "${clip(this.choice.label, 50)}"${this.ap.cfg.pointer === "touch" && this.route() === "click" ? " (tapped)" : ""}`; }
+  /**
+   * A choice that is moving (a sheet sliding up from below the screen, a panel easing in) isn't tapped where it is
+   * this frame: follow it (the same choice, by id, as the game lists it now) until it holds still on the screen, at
+   * most 1 s. A choice that holds still from the first look is tapped at once. true = keep waiting.
+   */
+  settling(w) {
+    const ap = this.ap, c0 = this.choice;
+    const cur = (w.choices || []).find((x) => x !== c0 && String(x.id) === String(c0.id) && x.label === c0.label) || (w.choices || []).find((x) => String(x.id) === String(c0.id)) || c0;
+    if (!cur.rect) return false;
+    const key = cur.rect.map((v) => Math.round(v)).join(",");
+    const [W, H] = (ap.sizeKnown && ap.size) || [Infinity, Infinity], r = cur.rect;
+    const x = r.length >= 4 ? r[0] + r[2] / 2 : r[0], y = r.length >= 4 ? r[1] + r[3] / 2 : r[1];
+    const onScreen = x >= 0 && x < W && y >= 0 && y < H && !cur.hidden;
+    if (this.settleT == null) { this.settleT = ap.t; this.lastKey = key; this.still = 0; return !onScreen && W !== Infinity ? (this.firstOff = true) : false; }
+    this.choice = cur;
+    if (key !== this.lastKey) { this.moved = true; this.still = 0; this.lastKey = key; } else this.still++;
+    if (ap.t - this.settleT >= 1) return false;            // waited long enough: send it (or say where it is)
+    if (!this.moved) return this.firstOff && ap.t - this.settleT < 0.25;   // off screen and not moving: give it a moment, then say so
+    return !(onScreen && this.still >= 2);                    // moving: until it's on the screen and still
+  }
   route() {
     const cfg = this.ap.cfg, p = cfg.pick, c = this.choice;
     if (p.mode === "call" || (p.mode === "auto" && p.call)) return "call";
@@ -1033,6 +1053,7 @@ class Pick extends Behaviour {
         this.watch = new StateWatch(w); this.dlg0 = JSON.stringify(w.dialogue); this.sig0 = choiceSig(w); this.turn0 = w.yourTurn; this.scene0 = w.scene; this.notice0 = w.notice;
       }
       const how = this.route();
+      if (how === "click" && this.settling(w)) return this.run();
       this.phase = "wait"; this.waitT = ap.t;
       if (how === "call") {
         const args = cfg.pick.args.map((a) => (a === "index" || a === "n" ? c.n - 1 : a === "number" ? c.n : a === "label" ? c.label : a === "choice" ? c.raw : c.id));
@@ -1047,7 +1068,7 @@ class Pick extends Behaviour {
         // its centre isn't on the screen: a finger can't reach it there (nothing sent)
         // (only against a size the game declared: a guessed 640×360 would refuse clicks on a bigger window)
         const [W, H] = (ap.sizeKnown && ap.size) || [Infinity, Infinity];
-        if (y < 0 || y >= H || x < 0 || x >= W) { const dy = y - H / 2; return this.fail(`${this.desc.replace(/^picked/, "can't pick")}: it is off screen (${y < 0 ? "above" : y >= H ? "below" : "beside"} the ${W}×${H} view, nothing sent): ${x >= 0 && x < W ? `scroll ${dy > 0 ? "down" : "up"} ${stepsFor(dy, ap.cfg.scroll.step)} (or "scroll to ${shortWords(c.label)}"), then pick again` : "the game has to bring it on screen"}`); }
+        if (y < 0 || y >= H || x < 0 || x >= W) { const dy = y - H / 2; return this.fail(`${this.desc.replace(/^picked/, "can't pick")}: it is off screen (${y < 0 ? "above" : y >= H ? "below" : "beside"} the ${W}×${H} view, nothing sent; its centre at ${x},${y}${this.moved ? `, still moving after ${r1(ap.t - this.settleT)}s` : ""}): ${x >= 0 && x < W ? `scroll ${dy > 0 ? "down" : "up"} ${stepsFor(dy, ap.cfg.scroll.step)} (or "scroll to ${shortWords(c.label)}"), then pick again` : "the game has to bring it on screen"}`); }
         // play.pointer "touch": a finger tap (the same events as "tap x,y"), for games that read touch, not mouse
         if (cfg.pointer === "touch") { const f = cfg.controls.tapFrames; want.raw.push({ at: 0, type: "touch", id: 0, x, y, phase: "down" }, { at: f, type: "touch", id: 0, x, y, phase: "up" }); }
         else want.raw.push({ at: 0, type: "mouse", x, y }, { at: 0, type: "mouse", x, y, button: 0, down: true }, { at: 2, type: "mouse", x, y, button: 0, down: false });
