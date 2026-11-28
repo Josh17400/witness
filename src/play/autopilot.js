@@ -951,8 +951,19 @@ export function listPoint(w, h) {
   const col = (w.choices || []).filter((c) => c !== h && !c.hidden && c.rect && c.rect.length >= 4
     && c.rect[0] < h.rect[0] + Math.max(hw, 1) && c.rect[0] + c.rect[2] > h.rect[0]);
   if (!col.length) return [hx, hy];
-  const best = col.map((c) => [c, Math.abs(centreOf(c.rect)[1] - hy)]).sort((a, b) => a[1] - b[1])[0][0];
+  // the list's own rows first: about as wide as the clipped one and starting near its x (a header's close button or a
+  // tab above the list overlaps the column too, but a drag that starts there doesn't move the list)
+  const rowLike = hw > 0 ? col.filter((c) => Math.abs(c.rect[2] - hw) <= Math.max(8, 0.25 * hw) && Math.abs(c.rect[0] - h.rect[0]) <= Math.max(8, 0.25 * hw)) : [];
+  const pool = rowLike.length ? rowLike : col;
+  const best = pool.map((c) => [c, Math.abs(centreOf(c.rect)[1] - hy)]).sort((a, b) => a[1] - b[1])[0][0];
   return centreOf(best.rect);
+}
+
+/** Each choice's place (id + label → "y/hidden"), to tell whether a scroll moved anything when the page can't say. */
+function rectYs(w) {
+  const out = {};
+  for (const c of w.choices || []) if (c.rect) out[`${c.id}\u0000${c.label}`] = `${Math.round(c.rect[1])}${c.hidden ? "h" : ""}`;
+  return out;
 }
 
 export function matchChoice(choices, o) {
@@ -966,6 +977,7 @@ export function matchChoice(choices, o) {
   const q = o.optionText.toLowerCase().trim(), norm = (s) => String(s).toLowerCase().replace(/[^\p{L}\p{N}♠♣♥♦]+/gu, " ").trim();
   const words = norm(q).split(" ").filter(Boolean), nq = norm(q);
   let best = null, bs = 0;
+  const near = [];   // labels that share some words, for the error (never picked: a pick that taps a guess spends money)
   for (const c of choices) {
     const l = c.label.toLowerCase(), nl = norm(l), lw = new Set(nl.split(" "));
     // the label without a trailing " [id]" (play.choices labels like "Rooms [build_tab_rooms]")
@@ -974,13 +986,18 @@ export function matchChoice(choices, o) {
     let s = l === q || nl === nq || base === q || nb === nq ? 1000 : String(c.id).toLowerCase() === q ? 900
       : nq && (` ${nb} `.includes(` ${nq} `)) ? 700 - Math.min(99, nb.length) / 100 : nq && (` ${nl} `.includes(` ${nq} `)) ? 600 : l.includes(q) ? 500 : 0;
     if (!s) {
+      // every word of the order in the label (whole, or a part of a word for 3+ letters: "junior" in "Junior Doctor")
       const whole = words.filter((x) => lw.has(x)).length, part = words.filter((x) => !lw.has(x) && x.length > 2 && nl.includes(x)).length;
-      s = whole + part >= Math.ceil(words.length / 2) ? whole * 10 + part * 4 + (whole + part === words.length ? 5 : 0) : 0;
+      if (whole + part === words.length) s = whole * 10 + part * 4 + 5;
+      else if (whole + part) near.push([c, whole * 10 + part * 4]);
     }
     if (s && c.legal) s += 1;   // ties go to a legal move
     if (s > bs) { bs = s; best = c; }
   }
-  if (!best) throw new OrderError(`no choice matches "${o.optionText}" — choices: ${list()}`, "pick by number, or by words from the label");
+  if (!best) {
+    const closest = near.sort((a, b) => b[1] - a[1]).slice(0, 3).map(([c]) => `${c.n}) ${clip(c.label, 40)}`);
+    throw new OrderError(`no choice matches "${o.optionText}" (nothing was sent)${closest.length ? `; closest: ${closest.join("  ")}` : ""} — choices: ${list()}`, "pick by number, or by words from the label (all of them)");
+  }
   return best;
 }
 
@@ -1190,6 +1207,7 @@ class Scroll extends Behaviour {
         if (!this.p0asked) { this.p0asked = true; return this.eval(measureExpr({ page: true }), this.phase); }
         if (!this.got()) return this.run();
         const p0 = this.p0 = this.page(), at = this.aim(w) || (p0 && !p0.canvas ? this.mid() : null);
+        this.at0 = at; this.r0 = rectYs(w);
         if (this.phase === "wheel") return this.wheel(want, (o.dir === "up" ? -1 : 1) * (o.n || 1) * this.step, at, "after");
         const dy = p0 ? (o.dir === "top" ? -p0.y : p0.max - p0.y) : (o.dir === "top" ? -1 : 1) * 50 * this.step;
         if (p0 && !dy) return this.done(`already at the ${o.dir} (page ${p0.y} of ${p0.max} px)`);
@@ -1200,7 +1218,17 @@ class Scroll extends Behaviour {
         if (!this.p1asked) { this.p1asked = true; return this.eval(measureExpr({ page: true }), "after"); }
         if (!this.got()) return this.run();
         const p0 = this.p0, p1 = this.page(), what = o.dir === "top" || o.dir === "bottom" ? `scrolled to the ${o.dir}` : `scrolled ${o.dir} ${o.n || 1} (${Math.abs(this.sent)} px)`;
-        if (!p0 || !p1) return this.done(`${what}: ${this.by} sent (this game can't say where its page is: look at the choices or a screenshot)`);
+        if (!p0 || !p1) {
+          // no page position: did any choice move (the same choice, by id and label, at another y; or shown ↔ clipped)?
+          const r0 = this.r0, r1 = rectYs(w), keys = r0 ? Object.keys(r0).filter((k) => k in r1) : [];
+          const moved = keys.filter((k) => r0[k] !== r1[k]).length;
+          if (r0 && keys.length && !moved) {
+            const over = this.at0 && (w.choices || []).find((c) => !c.hidden && c.rect && c.rect.length >= 4 && this.at0[0] >= c.rect[0] && this.at0[0] <= c.rect[0] + c.rect[2] && this.at0[1] >= c.rect[1] && this.at0[1] <= c.rect[1] + c.rect[3]);
+            const listed = (w.choices || []).some((c) => c.hidden);
+            return this.fail(`${what}: the ${this.by} didn't move anything: no choice moved${this.at0 ? ` (it started at ${this.at0.join(",")}${over ? `, on ${over.n}) "${clip(over.label, 30)}"` : ""})` : ""}${o.inOption != null || o.inText ? `: name a row of the list with "in", not a button outside it${listed ? `, or leave "in" out: with rows clipped, "${o.dir === "up" ? "scroll up" : "scroll down"} ${o.n || 1}" aims at their list` : ""}` : `: try "${o.dir === "up" ? "scroll up" : "scroll down"} ${o.n || 1} in <a row of the list>" or "at x,y"`}`);
+          }
+          return this.done(`${what}: ${this.by} sent (this game can't say where its page is${moved ? `; ${moved} choice${moved === 1 ? "" : "s"} moved` : ""}: look at the choices or a screenshot)`);
+        }
         if (p1.y === p0.y) return this.done(`${what}: nothing moved (${p1.max ? `already at the ${this.sent > 0 ? "bottom" : "top"}, page ${p1.y} of ${p1.max} px` : "the page fits the screen; the game may scroll its own way"})`);
         return this.done(`${what}: page ${p0.y} → ${p1.y} of ${p1.max} px${p1.y >= p1.max - 1 ? " (the bottom)" : p1.y <= 0 ? " (the top)" : ""}`);
       }

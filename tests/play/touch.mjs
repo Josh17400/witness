@@ -167,6 +167,44 @@ function driver(game, play = PLAY) {
   ok("play.orderWall: seconds, at least 10", resolvePlayConfig({ orderWall: 900 }).orderWall === 900 && resolvePlayConfig({ orderWall: 1 }).orderWall === 10 && resolvePlayConfig({}).orderWall === null);
 }
 
+// ---- round 4 (0.7.22): a pick that matches no choice sends nothing; scroll to a row above a scrolled sheet
+// A sheet: a header close button above a list (viewport y 440-700) of 8 rows; a drag scrolls the list only when it
+// starts inside the viewport. Scrolled down so "Train to Junior" (row 0) sits clipped above it.
+class SheetGame extends ClinicGame {
+  constructor() { super({ touchOnly: true }); this.off = 200; this.bought = []; }
+  rows() { return ["Train to Junior", "item_bed", "item_cabinet", "item_lamp", "item_plant", "item_desk", "item_sofa", "item_rug"]; }
+  ui() {
+    const rows = this.rows().map((t, i) => { const y = 440 + i * 50 - this.off; return { id: i ? t : "train_junior", kind: "button", rect: [20, y, 410, 44], text: i ? t.replace("item_", "").replace(/^./, (c) => c.toUpperCase()) : t, tap: true, clipped: y + 22 < 440 || y + 22 > 700 }; });
+    return [{ id: "items_close", kind: "button", rect: [380, 395, 48, 30], text: "Close", tap: true }, ...rows];
+  }
+  apply(e) {
+    if (e.type === "touch" && e.phase === "down") this.dragFrom = e.y >= 440 && e.y <= 700 ? e.y : null;
+    if (e.type === "touch" && e.phase === "move" && this.dragFrom != null && this.last != null) this.off = Math.max(0, Math.min(150 + 200, this.off - (e.y - this.last)));
+    if (e.type === "touch") this.last = e.phase === "up" ? null : e.y;
+    super.apply(e);
+  }
+  tapAt(x, y) { const b = this.ui().find((u) => u.tap && !u.clipped && x >= u.rect[0] && y >= u.rect[1] && x <= u.rect[0] + u.rect[2] && y <= u.rect[1] + u.rect[3]); this.taps++; if (b) this.bought.push(b.id); }
+}
+{
+  const TP = { ...PLAY, pointer: "touch" };
+  let g = new SheetGame(), d = driver(g, TP);
+  let r = d.do("pick item_shelving");
+  ok("pick item_shelving (not on the sheet): fails, nothing tapped, the closest named", r.status !== "done" && !g.bought.length && !d.sent.some((e) => e.type === "touch") && (r.msg || "").includes('no choice matches "item_shelving" (nothing was sent); closest: '), JSON.stringify(r) + g.bought);
+  r = d.do("pick Supply Room");
+  ok("pick Supply Room (no such choice; 'Room' alone matches nothing): fails, nothing tapped", r.status !== "done" && !g.bought.length, JSON.stringify(r));
+  r = d.do("pick Plant");
+  ok("pick Plant: still found by its words, tapped", r.status === "done" && g.bought.includes("item_plant"), JSON.stringify(r) + g.bought);
+  g = new SheetGame(); d = driver(g, TP);
+  r = d.do("scroll to Train to Junior");
+  const downs = d.sent.filter((e) => e.type === "touch" && e.phase === "down");
+  ok("scroll to a row clipped above the list: the drags start on a list row (not the header's close button) and bring it back", r.status === "done" && downs.length && downs.every((e) => e.y >= 440 && e.y <= 700) && g.off <= 40, JSON.stringify(r) + " off=" + g.off + " downs=" + downs.map((e) => e.x + "," + e.y));
+  g = new SheetGame(); d = driver(g, TP);
+  r = d.do("scroll up 3 in items_close");
+  ok("scroll up in the header's close button: nothing moved, said so (not '✔ drag sent')", r.status === "fail" && (r.msg || "").includes(`didn't move anything: no choice moved (it started at 404,410, on 1) "Close [items_close]"): name a row of the list`) && g.off === 200, JSON.stringify(r));
+  r = d.do("scroll up 3");
+  ok("scroll up 3 with no 'in': aims at the list with clipped rows, it moves", r.status === "done" && g.off < 200, JSON.stringify(r) + " off=" + g.off);
+}
+
 // ---- launch.env placeholders, play slots
 {
   const e = expandEnv({ SAVE: "{tmp}/witness-touch-unit-{session}", PLAIN: "x", SLOT: "{slot}", PATHY: "{root}/a;{root}/b" }, { root: os.tmpdir(), slot: { files: [path.join("b", "slot-4.json")] }, session: "t1" });

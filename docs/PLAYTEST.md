@@ -671,10 +671,16 @@ no movement: the observation is the game's own fields and the choices it offers,
   when the snapshot has choices or `yourTurn` and no player position.
 
 * **Picking by words**: an exact label (also without a trailing ` [id]`, or the id itself) beats the words as whole
-  words, which beat a substring: `pick Rooms` takes `Rooms [build_tab_rooms]` over `room: Restrooms`.
+  words, which beat a substring: `pick Rooms` takes `Rooms [build_tab_rooms]` over `room: Restrooms`. Otherwise every
+  word of the order has to be in the label (a word of 3+ letters may be part of one): `pick Supply Room` never takes
+  `map: Exam Room 2`, and `pick item_shelving` never takes `item_bed`. A pick that matches nothing sends nothing and
+  names the closest choices.
 * **Clipped choices**: a choice with `clipped: true`, `visible: false` or `hidden: true` (drawn inside a scrolling list,
   outside what shows) is listed as `(clipped: scroll to it first)`; a click `pick` refuses it (nothing sent), and
-  `scroll to` wheels over its list (the nearest shown choice in its column) until it isn't clipped.
+  `scroll to` wheels (or, with `play.pointer "touch"`, drags) over its list until it isn't clipped, from the nearest
+  shown row of that list (a choice about as wide as it, at about its x: not a header button above the list). For a
+  game that can't say where its page is, `scroll up|down` compares the choices before and after: when none moved it
+  fails and says where the drag started (`in <a button outside the list>` is the usual cause).
 * **Touch lists** (`play.pointer: "touch"`): a click `pick` is a finger tap, and every scroll (`scroll down [n]`, `in <choice>`,
   `scroll to <choice>`) is a finger drag from the same point (scrolling down drags up), still for 3 frames before it lifts
   so the list doesn't fling. For games that read touch events only (Godot `InputEventScreenTouch` with mouse emulation off):

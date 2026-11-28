@@ -3,6 +3,21 @@
 Each release lists what changed and **Adoption steps**: what a game that already uses Witness has to do (or may do)
 to pick it up. Steps marked *optional* unlock new features; everything else keeps working without them.
 
+## 0.7.22 (2026-11-28)
+
+From the tycoon's evening playtest (touch, a room's sheet):
+
+- **A pick that matches no choice sends nothing.** Picking by words needed only half the order's words, so
+  `pick Supply Room` took `map: Exam Room 2` ("room") and `pick item_shelving` took `item_bed` ("item"), spending the
+  tester's money. Now every word has to be in the label (or the label, its base or the id exactly); otherwise the pick
+  fails, `(nothing was sent)`, and names the closest choices.
+- **`scroll to` a row above a scrolled list** dragged from the sheet's header: the list point was the nearest shown
+  choice in the column, and the close button above the list was nearer than its rows. It now prefers rows about as wide
+  as the clipped one at about its x, so the drag starts in the list and runs the right way.
+- **`scroll up|down` on a game that can't say where its page is**: when no choice moved (by y, or shown ↔ clipped) it
+  fails and says where the drag started and on what (`in items_close`: a button outside the list), instead of
+  "✔ drag sent".
+
 ## 0.7.21 (2026-11-27)
 
 From the tycoon, after `witness diverge` found its flake (an unseeded `RandomNumberGenerator` choosing a visit kind):

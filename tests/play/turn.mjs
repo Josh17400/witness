@@ -127,7 +127,7 @@ function driver(g, play = TURN_PLAY) {
   r = d.do("pick home; pick settings; pick hard");
   ok("a toggle that only changes a selected flag: pick reports the change", r.status === "done" && g.difficulty === "hard" && /picked 2\) "Hard" → 3 choices now/.test(r.msg), JSON.stringify(r));
   r = d.do("pick nonsense words");
-  ok("pick with words no choice has: lists the choices", r.status === "fail" && /no choice matches "nonsense words" — choices: 1\) Easy  2\) Hard  3\) Back/.test(r.msg), JSON.stringify(r));
+  ok("pick with words no choice has: lists the choices", r.status === "fail" && /no choice matches "nonsense words" \(nothing was sent\) — choices: 1\) Easy  2\) Hard  3\) Back/.test(r.msg), JSON.stringify(r));
   r = d.do("pick 9");
   ok("pick past the last choice: says how many there are", r.status === "fail" && /are 3 choices/.test(r.msg), JSON.stringify(r));
 }
